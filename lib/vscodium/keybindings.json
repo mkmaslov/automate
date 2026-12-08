@@ -1,0 +1,27 @@
+[
+    {
+        "key": "Ctrl+Enter",
+        "when": "resourceExtname == .tex",
+        "command": "latex-workshop.recipes",
+        "args": "pdflatex"
+    },{
+        "key": "Ctrl+Shift+Enter",
+        "when": "resourceExtname == .tex",
+        "command": "latex-workshop.recipes",
+        "args": "pdflatex -> bibtex -> pdflatex * 2"
+    },{
+		"key": "Ctrl+Alt+Enter",
+        "when": "resourceExtname == .tex",
+        "command": "workbench.action.tasks.runTask",
+    	"args": "Overleaf (git): fast"
+    },{
+        "key": "Ctrl+Alt+Shift+Enter",
+        "when": "resourceExtname == .tex",
+        "command": "workbench.action.tasks.runTask",
+    	"args": "Overleaf (git): full"
+    },{
+        "key": "Ctrl+Shift+a",
+        "command": "cSpell.addWordToUserDictionary",
+        "when": "editorTextFocus"
+    }
+]

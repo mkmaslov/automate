@@ -1,0 +1,36 @@
+# Template filename inside autounattend-templates/.
+# Available: template-PC.xml, template-OLD.xml
+TEMPLATE=template.xml
+
+# PC template architecture; must match the Windows installation media.
+# amd64 = x64; arm64 = ARM64
+ARCH=amd64
+
+# Literal KEY=value format: no quotes, shell expansion, or inline comments.
+# Everything after the first = is the value, including spaces and # characters.
+COMPUTER_NAME=testPC
+TIME_ZONE=W. Europe Standard Time
+
+# Passwords are stored as plaintext in the generated XML. Empty passwords allowed.
+ADMIN_NAME=sage
+ADMIN_DISPLAY_NAME=sage
+ADMIN_PASSWORD=123
+USER_NAME=nomad
+USER_DISPLAY_NAME=nomad
+USER_PASSWORD=123
+
+# Language and keyboard settings.
+INPUT_LOCALE=0409:00020409;0419:00000419
+SYSTEM_LOCALE=en-IE
+UI_LANGUAGE=en-US
+USER_LOCALE=en-IE
+
+# PC template: disk 0 is wiped. Partition sizes in MB.
+EFI_SIZE_MB=4096
+MSR_SIZE_MB=16
+RECOVERY_SIZE_MB=2048
+
+# Windows partition: remaining = fill the drive after EFI/MSR/Recovery (VM).
+# For a fixed PC partition, use a positive size in MB, e.g. 786432 = 768 GiB.
+# A fixed size leaves the rest of the drive unallocated.
+WINDOWS_SIZE_MB=remaining

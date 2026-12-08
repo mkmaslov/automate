@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=VSCodium - Remote
+Comment=Code Editing. Redefined.
+GenericName=Text Editor
+Exec=/bin/bash -lc 'read -r -p "Hostname of the remote node: " n || exit 1; [ -n "$n" ] || exit 1; export ELECTRON_OZONE_PLATFORM_HINT=wayland; exec firejail --profile=${HOME}/.config/firejail/codium.local /usr/local/bin/codium --remote "ssh-remote+$n" "$@"' -- %F
+Terminal=true
+Icon=vscodium
+Type=Application
+StartupNotify=false
+StartupWMClass=codium
+Categories=Utility;Development;IDE;
+MimeType=text/plain;inode/directory;
+Keywords=vscode;

@@ -1,0 +1,33 @@
+// Place this file in "./.vscode" folder.
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Overleaf (git): fast",
+    		"type": "shell",
+    		"command": ".vscode/overleaf_git.sh",
+    		"args": ["${file}", "fast"],
+    		"problemMatcher": [],
+			"presentation": {
+    			"reveal": "never",
+				"focus": false,
+    			"panel": "dedicated",
+    			"showReuseMessage": false,
+    			"echo": false
+			}
+    	},{
+			"label": "Overleaf (git): full",
+    		"type": "shell",
+    		"command": ".vscode/overleaf_git.sh",
+    		"args": ["${file}", "full"],
+    		"problemMatcher": [],
+			"presentation": {
+    			"reveal": "never",
+				"focus": false,
+    			"panel": "dedicated",
+    			"showReuseMessage": false,
+    			"echo": false
+			}
+    	}
+  ]
+}
