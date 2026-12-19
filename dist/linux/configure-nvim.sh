@@ -462,7 +462,7 @@ get_next_free_partition_number() {
 #══════════════════════════════════════════════════════════════════════════════
 
 # Verify that required packages are installed
-enforce_cmds vim nvim git
+enforce_cmds nvim git
 
 # Obtain information about the user
 USERNAME="$(id -un)"

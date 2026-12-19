@@ -18,9 +18,6 @@ return 1 2>/dev/null || exit 1
 # Script-specific functions
 #------------------------------------------------------------------------------
 
-# Show usage instructions and exit
-usage() { msg "Usage: ${0##*/} [-l locale]" ; exit 1 ; }
-
 # Enable target locale in locale.gen
 enable_locale() {
   local file="/etc/locale.gen"
@@ -39,10 +36,11 @@ enable_locale() {
 #══════════════════════════════════════════════════════════════════════════════
 
 # Parse CLI arguments, exit if not specified
+USAGE="-l LOCALE"
 while getopts "l:" opt; do
   case "$opt" in
     l) LOCALE_SHORT="$OPTARG" ;;
-    \*) usage ;;
+    *) usage ;;
   esac
 done
 [[ ${LOCALE_SHORT:-} ]] || usage
@@ -53,8 +51,8 @@ LOCALE_GEN_ENTRY="${LOCALE} UTF-8"
 [[ $EUID -ne 0 ]] && SUDO=sudo || SUDO=
 
 # Obtain OS data
-MSG_STR="Cannot detect OS: /etc/os-release not found"
-[[ -r /etc/os-release ]] || { error "${MSG_STR}"; exit 1; }
+[[ -r /etc/os-release ]] || \
+  terminate "Cannot detect OS: /etc/os-release not found"
 source /etc/os-release
 
 # Generate locale
@@ -66,13 +64,15 @@ case "${ID,,}:${ID_LIKE:-}" in
     echo "LANG=${LOCALE}" | $SUDO tee /etc/locale.conf >/dev/null
     ;;
   debian*:*|ubuntu*:*|linuxmint*:*|pop*:*|*:*debian*)
+    # Locale tools are in sbin, outside of a normal user's PATH
+    export PATH="${PATH}:/usr/sbin"
     enforce_cmds locale-gen || { $SUDO apt update; $SUDO apt install -y locales; }
     enable_locale
     $SUDO locale-gen
     if enforce_cmds update-locale; then
-        $SUDO update-locale LANG="${LOCALE}"
+      $SUDO update-locale LANG="${LOCALE}"
     else
-        echo "LANG=${LOCALE}" | $SUDO tee /etc/default/locale >/dev/null
+      echo "LANG=${LOCALE}" | $SUDO tee /etc/default/locale >/dev/null
     fi
     ;;
   *)

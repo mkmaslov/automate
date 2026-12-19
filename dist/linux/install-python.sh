@@ -495,7 +495,6 @@ EOF
 )"
 append_block "# Global Python defaults" "$VENV_BLOCK" "${PATH_HOME}/.zshrc"
 VENV_BLOCK="$(cat <<EOF
-export PYTHON_VENV_BIN="/bin"
 alias venv-pip="\${PYTHON_VENV_PATH}/bin/pip"
 alias venv-python="\${PYTHON_VENV_PATH}/bin/python"
 EOF

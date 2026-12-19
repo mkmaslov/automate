@@ -1,41 +1,39 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-set -e
-
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # This script configures GNOME desktop environment.
 # It includes:
 # - GNOME applications
 # - GNOME Shell configuration
 # - appindicators and dash-to-panel GNOME extensions
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 
-# Highlight the output.
-YELLOW="\e[1;33m" ; RED="\e[1;31m" ; GREEN="\e[1;32m" ; COLOR_OFF="\e[0m"
-cprint() { echo -ne "${1}${2}${COLOR_OFF}\n"; }
-msg() { cprint ${YELLOW} "${1}"; }
-status() { echo -ne "${YELLOW}${1}${COLOR_OFF}"; }
-show_code (){ cprint "\e[1m->  $1\e[0m"; }
-error() { cprint ${RED} "${1}\n"; }
-success() { cprint ${GREEN} "${1}"; }
+# BEGIN_SHARED
+#------------------------------------------------------------------------------
+# This is a placeholder replaced with "shared.sh" when bundling.
+# The script fails if the template is run directly.
+printf '\e[1;31mERROR: this is a template script, do NOT run this\e[0m\n' >&2
+return 1 2>/dev/null || exit 1
+#------------------------------------------------------------------------------
+# END_SHARED
 
-# Modified curl.
-mcurl () { curl "${1}" -o "${2}" --no-progress-meter ; }
+#══════════════════════════════════════════════════════════════════════════════
+# MAIN SCRIPT
+#══════════════════════════════════════════════════════════════════════════════
 
-REPO="${1}"
-
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # Install GNOME applications.
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 
-msg "Installing GNOME applications ..."
-msg "You may be prompted for a sudo password (required to use pacman)."
+title "Installing GNOME applications ..."
+highlight "You may be prompted for a sudo password (required to use pacman)."
 
 # Install pacman packages.
 sudo pacman -Sy
 PKGS=()
 PKGS+=(gnome-tweaks gnome-software gnome-themes-extra)
-PKGS+=(gnome-shell-extension-appindicator)
+PKGS+=(gnome-shell-extensions gnome-shell-extension-appindicator)
 PKGS+=(gnome-shell-extension-dash-to-panel)
 PKGS+=(libheif gnome-disk-utility gvfs-mtp gvfs-gphoto2)
 sudo pacman -S --needed --noconfirm "${PKGS[@]}"
@@ -50,16 +48,18 @@ flatpak install --user --noninteractive "${PKGS[@]}"
 
 success "Successfully installed GNOME applications!"
 
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # Configure GNOME Shell.
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 
-msg "Configuring GNOME Shell ..."
+title "Configuring GNOME Shell ..."
 
-# Activate GNOME extensions.
-gnome-extensions enable appindicatorsupport@rgcjonas.gmail.com
-gnome-extensions enable dash-to-panel@jderose9.github.com
-gnome-extensions enable user-theme@gnome-shell-extensions.gcampax.github.com
+# Activate GNOME extensions. "gnome-extensions enable" fails for extensions
+# that the running GNOME Shell has not discovered yet.
+gsettings set org.gnome.shell enabled-extensions \
+  "['appindicatorsupport@rgcjonas.gmail.com', \
+  'dash-to-panel@jderose9.github.com', \
+  'user-theme@gnome-shell-extensions.gcampax.github.com']"
 
 # Mask localsearch services, as they may take too much CPU resources.
 sudo systemctl mask --global localsearch-3.service &>/dev/null
@@ -71,7 +71,7 @@ sudo systemctl mask --global tinysparql-xdg-portal-3.service &>/dev/null
 gsettings set org.freedesktop.Tracker3.Miner.Files enable-monitors false
 gsettings set org.freedesktop.Tracker3.Miner.Files index-on-battery false
 gsettings set \
-	org.freedesktop.Tracker3.Miner.Files index-on-battery-first-time false
+  org.freedesktop.Tracker3.Miner.Files index-on-battery-first-time false
 gsettings set org.freedesktop.Tracker3.Miner.Files index-optical-discs false
 gsettings set org.freedesktop.Tracker3.Miner.Files index-removable-devices false
 gsettings set org.freedesktop.Tracker3.Miner.Files index-single-directories "[]"
@@ -79,7 +79,7 @@ gsettings set org.freedesktop.Tracker3.Miner.Files index-recursive-directories "
 mkdir -p "${HOME}/.config/autostart/"
 cp "/etc/xdg/autostart/localsearch-3.desktop" "${HOME}/.config/autostart/"
 sed -i 's/^X-GNOME-Autostart-enabled=true/X-GNOME-Autostart-enabled=false/' \
-	"${HOME}/.config/autostart/localsearch-3.desktop"
+  "${HOME}/.config/autostart/localsearch-3.desktop"
 
 # User interface.
 gsettings set org.gnome.desktop.calendar show-weekdate true
@@ -98,19 +98,21 @@ gsettings set org.gnome.desktop.interface monospace-font-name 'Source Code Pro 1
 gsettings set org.gnome.desktop.interface show-battery-percentage true
 gsettings set org.gnome.mutter dynamic-workspaces false
 gsettings set org.gnome.desktop.wm.preferences num-workspaces 6
-gsettings set org.gnome.desktop.wm.preferences button-layout ':minimize,maximize,close'
+gsettings set org.gnome.desktop.wm.preferences button-layout \
+  ':minimize,maximize,close'
 gsettings set org.gnome.SessionManager logout-prompt false
 gsettings set org.gnome.shell favorite-apps \
-	"['org.gnome.Nautilus.desktop', 'firefox.desktop', 'org.gnome.Terminal.desktop']"
+  "['org.gnome.Nautilus.desktop', 'firefox.desktop', 'org.gnome.Terminal.desktop']"
 gsettings set org.gnome.desktop.search-providers disabled \
-	"['org.gnome.Nautilus.desktop', 'org.gnome.Calculator.desktop', \
-	'firefox.desktop','org.gnome.Terminal.desktop', 'org.gnome.Settings.desktop']"
+  "['org.gnome.Nautilus.desktop', 'org.gnome.Calculator.desktop', \
+  'firefox.desktop','org.gnome.Terminal.desktop', 'org.gnome.Settings.desktop']"
 gsettings set org.gnome.tweaks show-extensions-notice false
 # Media handling.
 gsettings set org.gnome.desktop.media-handling automount-open false
 gsettings set org.gnome.desktop.media-handling autorun-never true
 # Keyboard layout.
-gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us+intl'), ('xkb', 'ru')]"
+gsettings set org.gnome.desktop.input-sources sources \
+  "[('xkb', 'us+intl'), ('xkb', 'ru')]"
 gsettings set org.gnome.desktop.peripherals.keyboard numlock-state true
 # Privacy.
 gsettings set org.gnome.desktop.privacy send-software-usage-stats false
@@ -127,16 +129,20 @@ gsettings set org.gnome.login-screen enable-fingerprint-authentication false
 gsettings set org.gnome.login-screen enable-smartcard-authentication false
 # Power settings.
 gsettings set org.gnome.settings-daemon.plugins.power power-button-action 'suspend'
-gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'
+gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type \
+  'nothing'
 gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-timeout 900
-gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type 'suspend'
-gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-battery-timeout 900
+gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-battery-type \
+  'suspend'
+gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-battery-timeout \
+  900
 gsettings set org.gnome.settings-daemon.plugins.power idle-dim true
 gsettings set org.gnome.settings-daemon.plugins.power idle-brightness 30
 gsettings set org.gnome.settings-daemon.plugins.power ambient-enabled false
 # Night light.
 gsettings set org.gnome.settings-daemon.plugins.color night-light-enabled true
-gsettings set org.gnome.settings-daemon.plugins.color night-light-schedule-automatic false
+gsettings set org.gnome.settings-daemon.plugins.color night-light-schedule-automatic \
+  false
 gsettings set org.gnome.settings-daemon.plugins.color night-light-schedule-from 22
 gsettings set org.gnome.settings-daemon.plugins.color night-light-schedule-to 7
 gsettings set org.gnome.settings-daemon.plugins.color night-light-temperature 3200
@@ -151,23 +157,25 @@ gsettings set org.gtk.gtk4.Settings.FileChooser sort-directories-first true
 gsettings set org.gtk.gtk4.Settings.FileChooser show-type-column false
 gsettings set org.gtk.gtk4.Settings.FileChooser date-format 'with-time'
 gsettings set org.gtk.gtk4.Settings.FileChooser window-size "(960,960)"
+# Flatpak applications keep their settings inside the sandbox.
 # Gedit.
-gsettings set org.gnome.gedit.preferences.editor \
+GEDIT=(flatpak run --command=gsettings org.gnome.gedit)
+"${GEDIT[@]}" set org.gnome.gedit.preferences.editor \
   style-scheme-for-dark-theme-variant 'oblivion'
-gsettings set org.gnome.gedit.preferences.editor use-default-font false
-gsettings set org.gnome.gedit.preferences.editor tabs-size 4
-gsettings set org.gnome.gedit.preferences.editor syntax-highlighting true
-gsettings set org.gnome.gedit.preferences.editor display-line-numbers true
-gsettings set org.gnome.gedit.preferences.editor highlight-current-line false
-gsettings set org.gnome.gedit.preferences.editor display-right-margin true
-gsettings set org.gnome.gedit.preferences.editor right-margin-position 80
-gsettings set org.gnome.gedit.preferences.editor editor-font 'Source Code Pro 14'
-gsettings set org.gnome.gedit.preferences.ui theme-variant 'dark'
-gsettings set org.gnome.gedit.plugins.spell highlight-misspelled-words true
-gsettings set org.gnome.gedit.plugins.spell spell-checking-language 'en_US'
-gsettings set org.gnome.gedit.plugins active-plugins \
-	"['textsize', 'drawspaces', 'quickhighlight', 'docinfo', 'sort', 'spell']"
-gsettings set org.gnome.gedit.state.file-chooser open-recent true
+"${GEDIT[@]}" set org.gnome.gedit.preferences.editor use-default-font false
+"${GEDIT[@]}" set org.gnome.gedit.preferences.editor tabs-size 4
+"${GEDIT[@]}" set org.gnome.gedit.preferences.editor syntax-highlighting true
+"${GEDIT[@]}" set org.gnome.gedit.preferences.editor display-line-numbers true
+"${GEDIT[@]}" set org.gnome.gedit.preferences.editor highlight-current-line false
+"${GEDIT[@]}" set org.gnome.gedit.preferences.editor display-right-margin true
+"${GEDIT[@]}" set org.gnome.gedit.preferences.editor right-margin-position 80
+"${GEDIT[@]}" set org.gnome.gedit.preferences.editor editor-font 'Source Code Pro 14'
+"${GEDIT[@]}" set org.gnome.gedit.preferences.ui theme-variant 'dark'
+"${GEDIT[@]}" set org.gnome.gedit.plugins.spell highlight-misspelled-words true
+"${GEDIT[@]}" set org.gnome.gedit.plugins.spell spell-checking-language 'en_US'
+"${GEDIT[@]}" set org.gnome.gedit.plugins active-plugins \
+  "['textsize', 'drawspaces', 'quickhighlight', 'docinfo', 'sort', 'spell']"
+"${GEDIT[@]}" set org.gnome.gedit.state.file-chooser open-recent true
 # Nautilus.
 gsettings set org.gnome.nautilus.preferences show-hidden-files true
 gsettings set org.gnome.nautilus.preferences open-folder-on-dnd-hover false
@@ -176,9 +184,10 @@ gsettings set org.gnome.nautilus.preferences date-time-format 'detailed'
 gsettings set org.gnome.nautilus.window-state initial-size "(960,960)"
 gsettings set org.gnome.nautilus.icon-view default-zoom-level 'medium'
 # Eye of GNOME.
-gsettings set org.gnome.eog.ui image-gallery true
-gsettings set org.gnome.eog.ui statusbar true
-gsettings set org.gnome.eog.ui image-gallery-position 'left'
+EOG=(flatpak run --command=gsettings org.gnome.eog)
+"${EOG[@]}" set org.gnome.eog.ui image-gallery true
+"${EOG[@]}" set org.gnome.eog.ui statusbar true
+"${EOG[@]}" set org.gnome.eog.ui image-gallery-position 'left'
 # Location.
 gsettings set org.gnome.system.location enabled false
 gsettings set org.gnome.system.location max-accuracy-level 'country'
@@ -190,35 +199,38 @@ gsettings set org.gnome.system.locale region 'en_IE.UTF-8'
 # Dash to Panel extension.
 gsettings set org.gnome.shell.extensions.dash-to-panel appicon-margin 2
 gsettings set \
-	org.gnome.shell.extensions.dash-to-panel hide-overview-on-startup true
+  org.gnome.shell.extensions.dash-to-panel hide-overview-on-startup true
 
 success "Successfully configured GNOME Shell!"
 
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # GNOME icons and desktop shortcuts.
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 
 # Install Numix Square icon pack.
 yay -Sy
 yay -S --answerclean All --answerdiff None --removemake \
-	numix-icon-theme-git numix-square-icon-theme-git
+  numix-icon-theme-git numix-square-icon-theme-git
 
 # Create custom GNOME shortcuts.
-mcurl "${REPO}/resources/gnome/codium-remote.desktop" \
-	"${HOME}/.local/share/applications/codium-remote.desktop"
-mcurl "${REPO}/resources/gnome/codium-wayland.desktop" \
-	"${HOME}/.local/share/applications/codium-wayland.desktop"
+PATH_APPS="${HOME}/.local/share/applications"
+mkdir -p "${PATH_APPS}"
+download "${URL_REPO}/lib/gnome/codium-remote.desktop" \
+  "${PATH_APPS}/codium-remote.desktop"
+download "${URL_REPO}/lib/gnome/codium-wayland.desktop" \
+  "${PATH_APPS}/codium-wayland.desktop"
 
-# Remove useless GNOME desktop files.
-sudo rm /var/lib/flatpak/exports/share/applications/com.calibre_ebook.calibre.ebook-viewer.desktop
-sudo rm /var/lib/flatpak/exports/share/applications/com.calibre_ebook.calibre.lrfviewer.desktop
-sudo rm /var/lib/flatpak/exports/share/applications/com.calibre_ebook.calibre.ebook-edit.desktop
+# Hide useless desktop entries. User entries override the Flatpak ones.
+for APP in ebook-viewer lrfviewer ebook-edit; do
+  printf '[Desktop Entry]\nType=Application\nName=%s\nNoDisplay=true\n' "${APP}" \
+    > "${PATH_APPS}/com.calibre_ebook.calibre.${APP}.desktop"
+done
 
 # Create symbolic links for icons.
-sudo ln -s \
-	/usr/share/icons/Numix-Square/48/apps/transmission.svg \
-	/usr/share/icons/Numix-Square/48/apps/com.transmissionbt.Transmission.svg
+sudo ln -sfn \
+  /usr/share/icons/Numix-Square/48/apps/transmission.svg \
+  /usr/share/icons/Numix-Square/48/apps/com.transmissionbt.Transmission.svg
 
 success "Finished configuring GNOME. (some changes may require a reboot)"
 
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------

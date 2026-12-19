@@ -28,9 +28,9 @@ PATH_HOME="$(eval echo "~${USERNAME}")"
 
 # Works on Linux and MacOS
 if [[ "${OSTYPE}" == darwin* ]]; then
-    PATH_PLUGINS="${HOME}/.zsh/plugins"
+  PATH_PLUGINS="${HOME}/.zsh/plugins"
 else
-    PATH_PLUGINS="${PATH_HOME}/.local/share/zsh/plugins"
+  PATH_PLUGINS="${PATH_HOME}/.local/share/zsh/plugins"
 fi
 PATH_ZSHRC="${PATH_HOME}/.zshrc"
 PATH_BASHRC="${PATH_HOME}/.bashrc"
@@ -53,4 +53,4 @@ chown "${USERNAME}:${GROUP_NAME}" "${PATH_ZSHRC}" "${PATH_BASHRC}"
 
 success "Configured zsh for user: ${USERNAME}"
 
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------

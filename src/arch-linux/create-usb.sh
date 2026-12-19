@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # This script creates a bootable USB drive using the latest Arch Linux image.
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 
 # BEGIN_SHARED
 #------------------------------------------------------------------------------
@@ -28,13 +28,13 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# ═════════════════════════════════════════════════════════════════════════════
+#══════════════════════════════════════════════════════════════════════════════
 # MAIN SCRIPT
-# ═════════════════════════════════════════════════════════════════════════════
+#══════════════════════════════════════════════════════════════════════════════
 
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # Download and verify disk image
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 
 title "Welcome to Arch Linux USB medium creation tool!"
 title "Downloading the latest Arch Linux image and its GPG signature:"
@@ -68,9 +68,9 @@ echo "Primary key fingerprint: ${PGP_KEY::-1}"
 confirm_or_exit "Do you confirm that the GPG signature is correct [y/N]?"
 success "Signature confirmed."
 
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # Write image to disk
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 
 # Prompt for a target drive
 TITLE="Select a USB drive (entire block device, not a partition):"
@@ -82,9 +82,8 @@ mapfile -t OPTIONS < <(printf '%s\n' "$RAW" | column -t  -s "|" -o " | ")
 single_choice CHOICE OPTIONS "$TITLE"
 # Display user's choice
 DISK="${OPTIONS[$CHOICE]%% *}"
-MSG_STR="Proceeding will erase all data on"
-MSG_STR+="${RED} ${DISK}${YELLOW}. Do you agree [y/N]?"
-confirm_or_exit "${MSG_STR}"
+confirm_or_exit \
+  "Proceeding will erase all data on ${RED}${DISK}${BLUE}. Do you agree [y/N]?"
 success "Proceeding with ${DISK}."
 
 title "Writing data to USB drives requires superuser privileges:"
@@ -115,7 +114,7 @@ success "Data partition ${PATH_PART} created."
 title "Downloading Arch Linux installation script:"
 sudo mkdir -p "${PATH_MOUNT}"
 sudo mount "${PATH_PART}" "${PATH_MOUNT}"
-URL_SCRIPT="https://git.ista.ac.at/mmaslov/scripts/-/raw/main/archinstall/install.sh"
+URL_SCRIPT="${URL_REPO}/dist/arch-linux/install.sh"
 download "${URL_SCRIPT}" "${PATH_CACHE}/install.sh"
 sudo mv "${PATH_CACHE}/install.sh" "${PATH_MOUNT}/install.sh" >/dev/null 2>&1
 sudo umount "${PATH_MOUNT}"
@@ -123,21 +122,18 @@ sudo rmdir "${PATH_MOUNT}"
 
 # Print out further instructions
 success "USB installation medium created."
-MSG_STR="Arch Linux installation script (install.sh) "
-MSG_STR+="is placed into the root folder of the ${PATH_PART} partition.\n"
-MSG_STR+="You could use the same partition to store "
-MSG_STR+="\"authorized_keys\" file for an SSH server."
-msg "${MSG_STR}"
+msg "Arch Linux installation script (install.sh) is placed into the root" \
+  "folder of the ${PATH_PART} partition."
+msg "You could use the same partition to store \"authorized_keys\" file" \
+  "for an SSH server."
 
 # Prompt whether to remove the cache directory (yes, by default)
 ask RESPONSE "Do you want to remove the cache directory [Y/n]?"
-if [[ $RESPONSE =~ ^(no|n|N|NO|No)$ ]]; then
+if [[ ${RESPONSE,,} =~ ^(n|no)$ ]]; then
   success "Finished. ${PATH_CACHE} is preserved."
-  exit 0
 else
   rm -rf "${PATH_CACHE}"
   success "Finished. ${PATH_CACHE} is removed."
-  exit 0
 fi
 
-# -----------------------------------------------------------------------------
+#------------------------------------------------------------------------------

@@ -18,7 +18,10 @@ return 1 2>/dev/null || exit 1
 # MAIN SCRIPT
 #══════════════════════════════════════════════════════════════════════════════
 
-enforce_cmds xorriso curl openssl
+enforce_cmds xorriso curl brew
+# macOS ships LibreSSL, which cannot create SHA-512 password hashes
+OPENSSL="$(brew --prefix openssl)/bin/openssl"
+[[ -x "$OPENSSL" ]] || terminate 'Run: brew install openssl'
 USAGE='-h <hostname> -u <username> -p <ssh-public-key-path>'
 VM_HOSTNAME='' VM_USER='' SSH_KEY_FILE=''
 
@@ -43,9 +46,9 @@ read -r KEY_TYPE KEY_DATA _ <<< "$SSH_PUBLIC_KEY"
   terminate 'Expected an ssh-ed25519 public key'
 
 highlight 'Set password for user: root'
-ROOT_HASH="$(openssl passwd -6)"
+ROOT_HASH="$("$OPENSSL" passwd -6)"
 highlight "Set password for user: $VM_USER"
-USER_HASH="$(openssl passwd -6)"
+USER_HASH="$("$OPENSSL" passwd -6)"
 
 cd "$(dirname "$0")"
 
@@ -64,9 +67,8 @@ sed \
 # Find and download the current netinst ISO.
 ISO_NAME="$(curl -fsSL "$URL_ISO/SHA256SUMS" |
     awk '$2 ~ /^debian-[0-9.]+-arm64-netinst\.iso$/ { print $2; exit }')"
-[[ -n "$ISO_NAME" ]] || { printf '%s\n' 'No arm64 netinst ISO found' >&2; exit 1; }
-printf 'Downloading %s\n' "$ISO_NAME"
-curl -fL "$URL_ISO/$ISO_NAME" -o "$PATH_TMP/$ISO_NAME"
+[[ -n "$ISO_NAME" ]] || terminate 'No arm64 netinst ISO found'
+download "$URL_ISO/$ISO_NAME" "$PATH_TMP/$ISO_NAME"
 
 # Make the default GRUB entry load preseed.cfg automatically.
 xorriso -osirrox on -indev "$PATH_TMP/$ISO_NAME" \
@@ -97,5 +99,6 @@ xorriso \
   -padding included
 
 mv -f "$PATH_TMP/debian-auto.iso" debian-auto.iso
+success "Created ${PWD}/debian-auto.iso"
 
 #------------------------------------------------------------------------------

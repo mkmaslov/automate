@@ -67,8 +67,8 @@ success "Successfully installed software!"
 # Install "yay" - an Arch User Repository (AUR) helper
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/software/install_yay.sh" "${TEMP_DIR}/install_yay.sh"
-bash "${TEMP_DIR}/install_yay.sh"
+download "${URL_REPO}/dist/arch-linux/install-yay.sh" "${TEMP_DIR}/install-yay.sh"
+bash "${TEMP_DIR}/install-yay.sh"
 
 # -----------------------------------------------------------------------------
 # Install AUR packages.
@@ -117,8 +117,8 @@ bash "${TEMP_DIR}/configure-tmux.sh"
 # Configure GNOME.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/software/configure_gnome.sh" "${TEMP_DIR}/configure_gnome.sh"
-bash "${TEMP_DIR}/configure_gnome.sh" "${URL_REPO}"
+download "${URL_REPO}/dist/arch-linux/configure-gnome.sh" "${TEMP_DIR}/configure-gnome.sh"
+bash "${TEMP_DIR}/configure-gnome.sh"
 
 # -----------------------------------------------------------------------------
 # Install Python and JupyterLab.
@@ -128,13 +128,18 @@ download "${URL_REPO}/dist/linux/install-python.sh" "${TEMP_DIR}/install-python.
 bash "${TEMP_DIR}/install-python.sh"
 
 # -----------------------------------------------------------------------------
-# Install TeX Live.
+# Install TeX Live and Inkscape.
 # -----------------------------------------------------------------------------
 
 ask RESPONSE "Do you want to install LaTeX [y/N]?"
 if [[ ${RESPONSE} =~ ^(yes|y|Y|YES|Yes)$ ]]; then
-  download "${URL_REPO}/dist/linux/install_tex.sh" "${TEMP_DIR}/install_tex.sh"
-  bash "${TEMP_DIR}/install_tex.sh"
+  download "${URL_REPO}/dist/linux/install-tex.sh" "${TEMP_DIR}/install-tex.sh"
+  bash "${TEMP_DIR}/install-tex.sh"
+  # Inkscape requires pdflatex, which is not yet in PATH of this shell
+  export PATH="${HOME}/.texlive/bin/x86_64-linux:${PATH}"
+  download "${URL_REPO}/dist/arch-linux/install-inkscape.sh" \
+    "${TEMP_DIR}/install-inkscape.sh"
+  bash "${TEMP_DIR}/install-inkscape.sh"
 else
   error "Skipping..."
 fi
@@ -143,15 +148,8 @@ fi
 # Install Julia.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/software/install_julia.sh" "${TEMP_DIR}/install_julia.sh"
-bash "${TEMP_DIR}/install_julia.sh"
-
-# -----------------------------------------------------------------------------
-# Install Inkscape.
-# -----------------------------------------------------------------------------
-
-download "${URL_REPO}/dist/software/install_inkscape.sh" "${TEMP_DIR}/install_inkscape.sh"
-bash "${TEMP_DIR}/install_inkscape.sh"
+download "${URL_REPO}/dist/linux/install-julia.sh" "${TEMP_DIR}/install-julia.sh"
+bash "${TEMP_DIR}/install-julia.sh"
 
 # -----------------------------------------------------------------------------
 # Install ClamAV.
@@ -159,8 +157,8 @@ bash "${TEMP_DIR}/install_inkscape.sh"
 
 ask RESPONSE "Do you want to install ClamAV antivirus [y/N]?"
 if [[ ${RESPONSE} =~ ^(yes|y|Y|YES|Yes)$ ]]; then
-  download "${URL_REPO}/dist/software/install_clamav.sh" "${TEMP_DIR}/install_clamav.sh"
-  bash "${TEMP_DIR}/install_clamav.sh"
+  download "${URL_REPO}/dist/arch-linux/install-clamav.sh" "${TEMP_DIR}/install-clamav.sh"
+  bash "${TEMP_DIR}/install-clamav.sh"
 
   # Add folders to ClamAV exclude path.
   CONF="/etc/clamav/clamd.conf"
@@ -178,11 +176,11 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# Install and configure nvim.
+# Configure nvim.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/install-nvim.sh" "${TEMP_DIR}/install-nvim.sh"
-bash "${TEMP_DIR}/install-nvim.sh"
+download "${URL_REPO}/dist/linux/configure-nvim.sh" "${TEMP_DIR}/configure-nvim.sh"
+bash "${TEMP_DIR}/configure-nvim.sh"
 
 # -----------------------------------------------------------------------------
 # Install rootless Docker.

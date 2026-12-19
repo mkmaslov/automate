@@ -462,7 +462,6 @@ get_next_free_partition_number() {
 #══════════════════════════════════════════════════════════════════════════════
 
 # Read parameters
-cd "$(dirname "$0")"
 USAGE='-n <recipe> -p <ssh-public-key-path>'
 RECIPE=''
 SSH_KEY_FILE=''

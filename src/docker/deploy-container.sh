@@ -19,7 +19,6 @@ return 1 2>/dev/null || exit 1
 #══════════════════════════════════════════════════════════════════════════════
 
 # Read parameters
-cd "$(dirname "$0")"
 USAGE='-n <recipe> -p <ssh-public-key-path>'
 RECIPE=''
 SSH_KEY_FILE=''

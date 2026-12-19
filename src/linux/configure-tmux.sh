@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #------------------------------------------------------------------------------
-# This script configures vim and neovim.
+# This script configures tmux and installs its plugins.
 #------------------------------------------------------------------------------
 
 # BEGIN_SHARED

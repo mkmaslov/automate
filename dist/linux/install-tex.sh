@@ -465,8 +465,8 @@ title "Installing TeX Live..."
 
 # The net installer supports both platforms and selects the matching binaries.
 case "$(detect_os)" in
-  arch|macos) ;;
-  *) terminate "Unsupported OS; this installer supports Arch Linux and macOS" ;;
+  arch|debian|macos) ;;
+  *) terminate "Unsupported OS; supported: Arch Linux, Debian, macOS" ;;
 esac
 
 enforce_cmds perl tar || exit 1
@@ -540,10 +540,11 @@ TEX_PACKAGES=(
 )
 "${TLMGR}" install "${TEX_PACKAGES[@]}"
 
-# Make the host-specific binaries available in future zsh sessions.
+# Make the host-specific binaries available in future zsh and bash sessions.
 printf -v TEXLIVE_PATH_BLOCK \
   'export PATH="${HOME}/.texlive/bin/%s:${PATH}"' "${TEXLIVE_PLATFORM}"
 append_block "# TeX Live binaries" "${TEXLIVE_PATH_BLOCK}" "${HOME}/.zshrc"
+append_block "# TeX Live binaries" "${TEXLIVE_PATH_BLOCK}" "${HOME}/.bashrc"
 
 success "Successfully installed TeX Live!"
 

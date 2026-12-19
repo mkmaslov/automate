@@ -19,7 +19,7 @@ return 1 2>/dev/null || exit 1
 #══════════════════════════════════════════════════════════════════════════════
 
 # Verify that required packages are installed
-enforce_cmds vim nvim git
+enforce_cmds nvim git
 
 # Obtain information about the user
 USERNAME="$(id -un)"
