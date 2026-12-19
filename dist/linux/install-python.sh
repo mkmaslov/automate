@@ -465,41 +465,33 @@ msg "Installing Python..."
 
 # Verify that required packages are installed
 enforce_cmds python3
-
-# Obtain information about the user
-USERNAME="$(id -un)"
-GROUP_NAME="$(id -gn "${USERNAME}")"
-PATH_HOME="$(eval echo "~${USERNAME}")"
+python3 -c 'import ensurepip' 2>/dev/null || \
+  terminate "Python venv is required"
 
 # Set up a virtual environment for Python
-PATH_VENV="${PATH_HOME}/.python_venv"
+PATH_VENV="${HOME}/.python_venv"
 PIP="${PATH_VENV}/bin/pip"
-mkdir -p "${PATH_VENV}/pip-cache"
-mkdir -p "${PATH_VENV}/pycache"
-cat > "${PATH_VENV}/pip.conf" <<-EOF
-  [global]
-  cache-dir=${PATH_VENV}/pip-cache
-  require-virtualenv=true
+mkdir -p "${PATH_VENV}/pip-cache" "${PATH_VENV}/pycache"
+cat > "${PATH_VENV}/pip.conf" <<EOF
+[global]
+cache-dir=${PATH_VENV}/pip-cache
+require-virtualenv=true
 EOF
-python3 -m venv ${PATH_VENV}
+python3 -m venv "${PATH_VENV}"
 
 # Update pip
-${PIP} install --upgrade pip --require-virtualenv
+"${PIP}" install --upgrade pip --require-virtualenv
 
-# Add shortcuts to .zshrc
-VENV_BLOCK="$(cat <<EOF
-export PYTHON_VENV_PATH="\${HOME}/.python_venv"
-export PIP_CACHE_DIR="\${PYTHON_VENV_PATH}/pip-cache"
-export PYTHONPYCACHEPREFIX="\${PYTHON_VENV_PATH}/pycache"
-EOF
-)"
-append_block "# Global Python defaults" "$VENV_BLOCK" "${PATH_HOME}/.zshrc"
-VENV_BLOCK="$(cat <<EOF
-alias venv-pip="\${PYTHON_VENV_PATH}/bin/pip"
-alias venv-python="\${PYTHON_VENV_PATH}/bin/python"
-EOF
-)"
-append_block "# Python CLI aliases" "$VENV_BLOCK" "${PATH_HOME}/.zshrc"
+# Add shortcuts to .zshrc and .bashrc
+VENV_BLOCK='export PYTHON_VENV_PATH="${HOME}/.python_venv"
+export PIP_CACHE_DIR="${PYTHON_VENV_PATH}/pip-cache"
+export PYTHONPYCACHEPREFIX="${PYTHON_VENV_PATH}/pycache"'
+append_block "# Global Python defaults" "$VENV_BLOCK" "${HOME}/.zshrc"
+append_block "# Global Python defaults" "$VENV_BLOCK" "${HOME}/.bashrc"
+VENV_BLOCK='alias venv-pip="${PYTHON_VENV_PATH}/bin/pip"
+alias venv-python="${PYTHON_VENV_PATH}/bin/python"'
+append_block "# Python CLI aliases" "$VENV_BLOCK" "${HOME}/.zshrc"
+append_block "# Python CLI aliases" "$VENV_BLOCK" "${HOME}/.bashrc"
 
 success "Successfully installed Python!"
 

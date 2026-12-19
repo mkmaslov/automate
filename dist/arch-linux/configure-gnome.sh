@@ -482,6 +482,9 @@ PKGS+=(libheif gnome-disk-utility gvfs-mtp gvfs-gphoto2)
 sudo pacman -S --needed --noconfirm "${PKGS[@]}"
 
 # Install Flatpak packages.
+# Add Flathub for the current user, only system-wide is preconfigured.
+flatpak remote-add --user --if-not-exists flathub \
+  https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak update --noninteractive
 PKGS=()
 PKGS+=(ca.desrt.dconf-editor org.gnome.eog)

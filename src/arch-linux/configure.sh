@@ -90,6 +90,9 @@ success "Successfully installed software from AUR!"
 # Install Flatpak packages.
 # -----------------------------------------------------------------------------
 
+# Add Flathub for the current user, only system-wide is preconfigured.
+flatpak remote-add --user --if-not-exists flathub \
+  https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak update --noninteractive
 PKGS=()
 PKGS+=(com.calibre_ebook.calibre us.zoom.Zoom org.videolan.VLC)
@@ -126,6 +129,9 @@ bash "${TEMP_DIR}/configure-gnome.sh"
 
 download "${URL_REPO}/dist/linux/install-python.sh" "${TEMP_DIR}/install-python.sh"
 bash "${TEMP_DIR}/install-python.sh"
+download "${URL_REPO}/dist/linux/install-python-scientific.sh" \
+  "${TEMP_DIR}/install-python-scientific.sh"
+bash "${TEMP_DIR}/install-python-scientific.sh"
 
 # -----------------------------------------------------------------------------
 # Install TeX Live and Inkscape.
@@ -159,18 +165,6 @@ ask RESPONSE "Do you want to install ClamAV antivirus [y/N]?"
 if [[ ${RESPONSE} =~ ^(yes|y|Y|YES|Yes)$ ]]; then
   download "${URL_REPO}/dist/arch-linux/install-clamav.sh" "${TEMP_DIR}/install-clamav.sh"
   bash "${TEMP_DIR}/install-clamav.sh"
-
-  # Add folders to ClamAV exclude path.
-  CONF="/etc/clamav/clamd.conf"
-  MARKER='^#?OnAccessExcludePath'
-  EXCLUDES="OnAccessExcludePath ${HOME}/.mozilla/firefox/\n"
-  EXCLUDES+="OnAccessExcludePath ${HOME}/.cache/mozilla/firefox/\n"
-  EXCLUDES+="OnAccessExcludePath ${HOME}/.config/libreoffice/4/user/basic/\n"
-  EXCLUDES+="OnAccessExcludePath ${HOME}/.seafile/Seafile/.seafile-data"
-  TMP_FILE="$(mktemp "${TEMP_DIR}/clamd.conf.XXXXXX")"
-  awk -v marker="$MARKER" -v add="$EXCLUDES" \
-    '{print} !i && $0 ~ marker {print add; i=1}' < "$CONF" > "${TMP_FILE}"
-  mv -- "${TMP_FILE}" "$CONF"
 else
   error "Skipping..."
 fi
@@ -223,7 +217,7 @@ systemctl enable --user pipewire-pulse
 
 msg "Setting up libvirt..."
 msg "You may be prompted for a sudo password."
-systemctl enable libvirtd.service
+sudo systemctl enable libvirtd.service
 
 # Enable SSH agent to store passwords during a GNOME session.
 systemctl enable --user --now gcr-ssh-agent.socket
@@ -236,8 +230,11 @@ sudo sed -i \
   -e 's/^#\s*unlock_time\s*=.*/unlock_time = 300/' \
   /etc/security/faillock.conf
 
-# Add Seafile to autostart.
-cp /usr/share/applications/com.seafile.seafile-applet.desktop ${HOME}/.config/autostart/
+# Add Seafile to autostart, if installed.
+SEAFILE_DESKTOP="/usr/share/applications/com.seafile.seafile-applet.desktop"
+if [[ -f "${SEAFILE_DESKTOP}" ]]; then
+  cp "${SEAFILE_DESKTOP}" "${HOME}/.config/autostart/"
+fi
 
 # Set Firefox as default browser.
 xdg-settings set default-web-browser firefox.desktop

@@ -487,6 +487,5 @@ chown -R "${USERNAME}:${GROUP_NAME}" "${PATH_HOME}/.tmux"
 "${PATH_TPM}/bin/update_plugins" all
 
 success "Configured tmux for user: ${USERNAME}"
-msg "Start tmux, then press Prefix + I to install plugins."
 
 #------------------------------------------------------------------------------

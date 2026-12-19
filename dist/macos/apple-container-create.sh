@@ -511,7 +511,7 @@ trap 'rm -rf "$CONTEXT"' EXIT
 
 # Create Docker context for container
 cat > "$CONTEXT/Dockerfile" <<'DOCKERFILE'
-FROM docker.io/library/debian:bookworm-slim
+FROM docker.io/library/debian:trixie-slim
 # Match user IDs for access to the dedicated host-mounted state directory
 ARG LOCAL_UID
 ARG LOCAL_GID

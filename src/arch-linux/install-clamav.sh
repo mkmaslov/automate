@@ -39,8 +39,18 @@ done
 msed "$CONF" "^#OnAccessMaxFileSize 10M" "OnAccessMaxFileSize 50M"
 msed "$CONF" '^#OnAccessIncludePath /home$' "OnAccessIncludePath /home"
 
-# More hardening: DetectPUA, AlertBrokenMedia, OnAccessExtraScanning,
-# OnAccessPrevention
+# More hardening, if needed: 
+# DetectPUA, AlertBrokenMedia, OnAccessExtraScanning, OnAccessPrevention
+
+# Add folders to ClamAV exclude path
+EXCLUDES="OnAccessExcludePath ${HOME}/.mozilla/firefox/\n"
+EXCLUDES+="OnAccessExcludePath ${HOME}/.cache/mozilla/firefox/\n"
+EXCLUDES+="OnAccessExcludePath ${HOME}/.config/libreoffice/4/user/basic/\n"
+EXCLUDES+="OnAccessExcludePath ${HOME}/.seafile/Seafile/.seafile-data"
+awk -v marker='^#?OnAccessExcludePath' -v add="$EXCLUDES" \
+  '{print} !i && $0 ~ marker {print add; i=1}' "$CONF" > "${PATH_TMP}/clamd.conf"
+# Unlike "mv", "cp" keeps the owner and mode of the config file
+sudo cp -- "${PATH_TMP}/clamd.conf" "$CONF"
 
 # Send a desktop notification, when a virus is found
 msed "$CONF" "^#VirusEvent /opt/send_virus_alert_sms.sh" \
