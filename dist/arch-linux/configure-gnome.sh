@@ -473,7 +473,7 @@ title "Installing GNOME applications ..."
 highlight "You may be prompted for a sudo password (required to use pacman)."
 
 # Install pacman packages.
-sudo pacman -Sy
+sudo pacman -Syu
 PKGS=()
 PKGS+=(gnome-tweaks gnome-software gnome-themes-extra)
 PKGS+=(gnome-shell-extensions gnome-shell-extension-appindicator)
@@ -523,9 +523,12 @@ gsettings set org.freedesktop.Tracker3.Miner.Files index-removable-devices false
 gsettings set org.freedesktop.Tracker3.Miner.Files index-single-directories "[]"
 gsettings set org.freedesktop.Tracker3.Miner.Files index-recursive-directories "[]"
 mkdir -p "${HOME}/.config/autostart/"
-cp "/etc/xdg/autostart/localsearch-3.desktop" "${HOME}/.config/autostart/"
-sed -i 's/^X-GNOME-Autostart-enabled=true/X-GNOME-Autostart-enabled=false/' \
-  "${HOME}/.config/autostart/localsearch-3.desktop"
+PATH_LS="/etc/xdg/autostart/localsearch-3.desktop"
+if [[ -f "${PATH_LS}" ]]; then
+  cp "${PATH_LS}" "${HOME}/.config/autostart/"
+  sed -i 's/^X-GNOME-Autostart-enabled=true/X-GNOME-Autostart-enabled=false/' \
+    "${HOME}/.config/autostart/localsearch-3.desktop"
+fi
 
 # User interface.
 gsettings set org.gnome.desktop.calendar show-weekdate true
@@ -654,7 +657,6 @@ success "Successfully configured GNOME Shell!"
 #------------------------------------------------------------------------------
 
 # Install Numix Square icon pack.
-yay -Sy
 yay -S --answerclean All --answerdiff None --removemake \
   numix-icon-theme-git numix-square-icon-theme-git
 

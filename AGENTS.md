@@ -8,7 +8,7 @@ Instructions for coding agents.
 
 Coding guidelines:
 - all bash scripts should follow a similar formatting style
-- approximately 80 char lines, weak limit - rough target, no extra-short lines, no extra-long lines, exceptions are URLs or code lines that require no line breaks for functionality
+- approximately 80 char lines (this is a rough target, don't complain about lines with +-5 chars), no extra-short lines, no extra-long lines, exceptions are URLs or code lines that require no line breaks for functionality
 - comments where non-straightforward actions are taken
 - concise code and comments, do not overexplain, do not overdo
 - do not implement parameter checks and variable validation, unless crucial (possible data loss or system break) or explicitly requested

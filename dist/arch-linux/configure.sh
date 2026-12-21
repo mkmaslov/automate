@@ -488,7 +488,7 @@ cd "${TEMP_DIR}"
 
 msg "Installing software ..."
 highlight "You may be prompted for a sudo password. (required to use pacman)"
-sudo pacman -Sy
+sudo pacman -Syu
 PKGS=()
 # File system management tools.
 PKGS+=(exfatprogs dosfstools)
@@ -518,7 +518,6 @@ bash "${TEMP_DIR}/install-yay.sh"
 # -----------------------------------------------------------------------------
 
 msg "Installing software from AUR ..."
-yay -Sy
 yay -S --answerclean All --answerdiff None --removemake \
   vscodium-bin openfortivpn-git ttf-ms-fonts
 ask RESPONSE "Do you want to install Seafile [y/N]?"

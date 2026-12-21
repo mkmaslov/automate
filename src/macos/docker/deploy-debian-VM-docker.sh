@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# BEGIN_SHARED
+#------------------------------------------------------------------------------
+# This is a placeholder replaced with "shared.sh" when bundling.
+# The script fails if the template is run directly.
+printf '\e[1;31mERROR: this is a template script, do NOT run this\e[0m\n' >&2
+return 1 2>/dev/null || exit 1
+#------------------------------------------------------------------------------
+# END_SHARED
+
 export DEBIAN_FRONTEND=noninteractive
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 

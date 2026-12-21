@@ -74,14 +74,7 @@ success "Signature confirmed."
 
 # Prompt for a target drive
 TITLE="Select a USB drive (entire block device, not a partition):"
-# Obtain information about disk drives
-RAW=$(lsblk -dno NAME,SIZE,TRAN,MODEL | awk -v OFS='|' '{
-  MODEL = substr($0, index($0, $4),20); print "/dev/" $1, $3, $2, MODEL}')
-mapfile -t OPTIONS < <(printf '%s\n' "$RAW" | column -t  -s "|" -o " | ")
-# Display options and wait for user response
-single_choice CHOICE OPTIONS "$TITLE"
-# Display user's choice
-DISK="${OPTIONS[$CHOICE]%% *}"
+choose_disk_linux DISK "$TITLE"
 confirm_or_exit \
   "Proceeding will erase all data on ${RED}${DISK}${BLUE}. Do you agree [y/N]?"
 success "Proceeding with ${DISK}."

@@ -471,15 +471,15 @@ get_next_free_partition_number() {
 confirm() {
   ask RESPONSE "${1} [Y/n]?"
   if [[ ${RESPONSE,,} =~ ^(n|no)$ ]]; then
-    [ -n "${2:-}" ] && "$2" || printf "\n"
+    [[ -n "${2:-}" ]] && "$2" || printf "\n"
     fail "Cancelling installation!"
     unmount_drives
-    exit
+    exit 1
   fi
 }
 
 # Instructions for setting up Internet connection
-HELP_INTERNET () {
+help_internet() {
   MSG_STR="\nBefore proceeding with the installation, "
   MSG_STR+="please make sure you have a functional Internet connection.\n"
   MSG_STR+="You can either connect via an Ethernet cable or "
@@ -504,7 +504,7 @@ HELP_INTERNET () {
 }
 
 # Instructions for resetting the Secure Boot
-HELP_SECURE_BOOT () {
+help_secure_boot() {
   highlight "\nFull Secure Boot reset is recommended before using this script.\n"
   msg "To perform the reset:"
   msg "- Enter BIOS firmware (by pressing F1/F2/F10/Esc/Enter/Del at boot)"
@@ -515,7 +515,7 @@ HELP_SECURE_BOOT () {
 }
 
 # Instructions for setting up the UEFI bootloader
-HELP_UEFI () {
+help_uefi() {
   title "<< UEFI BOOTLOADER CONFIGURATION >>\n"
   MSG_STR="To boot into the newly installed Arch Linux, "
   MSG_STR+="its Unified Kernel Image should be added to the UEFI bootloader.\n"
@@ -534,72 +534,73 @@ HELP_UEFI () {
 }
 
 # Load variables from the installation cache
-load_cache () {
-  [ -f "${CACHE_FILE}" ] || { error "installation cache is missing"; exit 1; }
+load_cache() {
+  [[ -f "${CACHE_FILE}" ]] || { error "installation cache is missing"; exit 1; }
   source "${CACHE_FILE}"
 }
 
-# Verify that a paused installation can be resumed
-validate_resume () {
-  local rc=0
-  local swap="/dev/mapper/main-swap"
-  local swap_found=0 swap_path swap_dev
-  load_cache
-  cryptsetup status lvm >/dev/null 2>&1 || { error "LUKS container is not open!"; rc=1; }
-  vgs main >/dev/null 2>&1 || { error "LVM group is not active"; rc=1; }
-  swap_dev="$(stat -Lc '%t:%T' "$swap" 2>/dev/null || true)"
-  for swap_path in $(swapon --show=NAME --noheadings); do
-    if [ -n "$swap_dev" ] && [ "$(stat -Lc '%t:%T' "$swap_path" 2>/dev/null || true)" = "$swap_dev" ]; then
-      swap_found=1
-      break
+# Print the active swap device that belongs to the LVM swap volume
+# (swapon may report /dev/dm-* instead of /dev/mapper/*)
+find_swap() {
+  local SWAP_DEV SWAP_PATH
+  SWAP_DEV="$(stat -Lc '%t:%T' /dev/mapper/main-swap 2>/dev/null || true)"
+  [[ -n "${SWAP_DEV}" ]] || return 1
+  for SWAP_PATH in $(swapon --show=NAME --noheadings); do
+    if [[ "$(stat -Lc '%t:%T' "${SWAP_PATH}" 2>/dev/null)" == \
+      "${SWAP_DEV}" ]]; then
+      echo "${SWAP_PATH}"
+      return 0
     fi
   done
-  [ "$swap_found" -eq 1 ] || { error "swap not found: ${SWAP:-$swap}"; rc=1; }
-  mountpoint -q /mnt || { error "root filesystem is not mounted at /mnt"; rc=1; }
-  mountpoint -q /mnt/efi || { error "EFI is not mounted at /mnt/efi"; rc=1; }
-  [ "$rc" -eq 0 ] || exit 1
+  return 1
+}
+
+# Verify that a paused installation can be resumed
+validate_resume() {
+  local RC=0
+  load_cache
+  cryptsetup status lvm >/dev/null 2>&1 || { error "LUKS container is not open!"; RC=1; }
+  vgs main >/dev/null 2>&1 || { error "LVM group is not active"; RC=1; }
+  find_swap >/dev/null || { error "swap is not active: /dev/mapper/main-swap"; RC=1; }
+  mountpoint -q /mnt || { error "root filesystem is not mounted at /mnt"; RC=1; }
+  mountpoint -q /mnt/efi || { error "EFI is not mounted at /mnt/efi"; RC=1; }
+  [[ "$RC" -eq 0 ]] || exit 1
   trap trap_error EXIT ERR INT TERM
 }
 
 # Unmount volumes, close LVM group, close LUKS container
-cleanup_mounts () {
-  local rc=0
+cleanup_mounts() {
+  local RC=0
   status "Cleaning up mounts: "
+  # Unmount USB drive with SSH keys
+  if mountpoint -q "${USB_MNT}"; then umount "${USB_MNT}" || RC=1; fi
   # Unmount boot partition
-  if mountpoint -q /mnt/efi; then umount /mnt/efi || rc=1; fi
-  # Switch off swap (swapon may report /dev/dm-* instead of /dev/mapper/*)
-  local swap="/dev/mapper/main-swap"
-  local swap_path swap_dev
-  swap_dev="$(stat -Lc '%t:%T' "$swap" 2>/dev/null || true)"
-  for swap_path in $(swapon --show=NAME --noheadings); do
-    if [ -n "$swap_dev" ] && \
-    [ "$(stat -Lc '%t:%T' "$swap_path" 2>/dev/null || true)" = "$swap_dev" ]; then
-      swapoff "$swap_path" || rc=1
-      break
-    fi
-  done
+  if mountpoint -q /mnt/efi; then umount /mnt/efi || RC=1; fi
+  # Switch off swap
+  local SWAP_PATH
+  if SWAP_PATH="$(find_swap)"; then swapoff "$SWAP_PATH" || RC=1; fi
   # Unmount root partition
-  if mountpoint -q /mnt; then umount /mnt || rc=1; fi
+  if mountpoint -q /mnt; then umount /mnt || RC=1; fi
   # Close LVM group
-  if vgs main >/dev/null 2>&1; then vgchange -a n main || rc=1; fi
+  if vgs main >/dev/null 2>&1; then vgchange -a n main || RC=1; fi
   # Close LUKS container
-  if cryptsetup status lvm >/dev/null 2>&1; then cryptsetup close lvm || rc=1; fi
-  [ "$rc" -eq 0 ] && success "Drives unmounted!" || fail "Something went wrong!"
-  return "$rc"
+  if cryptsetup status lvm >/dev/null 2>&1; then cryptsetup close lvm || RC=1; fi
+  [[ "$RC" -eq 0 ]] && success "Drives unmounted!" || fail "Something went wrong!"
+  return "$RC"
 }
 
 # Unmount drives after a cancelled or failed installation
-unmount_drives () {
+unmount_drives() {
   trap - EXIT ERR INT TERM
   cleanup_mounts
 }
 
 # Automatically unmount drives after a failed installation
-trap_error () {
-  local rc=$?
+trap_error() {
+  local RC=$?
   error "Installation interrupted. Attempting to unmount drives..."
   unmount_drives
-  exit "$rc"
+  exit "$RC"
 }
 
 # -----------------------------------------------------------------------------
@@ -607,17 +608,22 @@ trap_error () {
 # -----------------------------------------------------------------------------
 
 # Reset terminal window
-loadkeys us ; setfont ter-132b
+# These require a virtual console, ignore failures (i.e. over SSH)
+loadkeys us || true
+setfont ter-132b || true
 
 # Create a temporary file for keeping script variables
 CACHE_FILE="/tmp/arch-install.cache"
+# Mount point for the USB drive with SSH keys (outside of /mnt, so that
+# a failure does not leave /mnt busy)
+USB_MNT="/tmp/arch-install-usbkey"
 
 # Prompt the user for installation mode
-title="\n<< WELCOME TO ARCH LINUX INSTALLATION >>"
-subtitle="You can either initiate the full installation, "
-subtitle+="restart a previously unfinished installation from a certain step, "
-subtitle+="or view installation instructions."
-options=("Begin full installation (default)" \
+TITLE="\n<< WELCOME TO ARCH LINUX INSTALLATION >>"
+SUBTITLE="You can either initiate the full installation, "
+SUBTITLE+="restart a previously unfinished installation from a certain step, "
+SUBTITLE+="or view installation instructions."
+OPTIONS=("Begin full installation (default)" \
   "Continue with disk configuration" \
   "Continue with package installation" \
   "Continue with user configuration" \
@@ -627,70 +633,70 @@ options=("Begin full installation (default)" \
   "Show instructions for establishing/testing Internet connection" \
   "Show instructions for resetting Secure Boot" \
   "Show instructions for configuring UEFI bootloader")
-single_choice result options "$title" "$subtitle"
-SCRIPT_MODE="${result}"
+single_choice RESULT OPTIONS "$TITLE" "$SUBTITLE"
+SCRIPT_MODE="${RESULT}"
 
 case "${SCRIPT_MODE}" in
-  # Validate that filesystems are mounted and cash exists
+  # Validate that filesystems are mounted and cache exists
   2|3|4|5) validate_resume ;;
   # Unmount drives
   6) unmount_drives ; exit ;;
   # Show instructions
-  7) title "<< INTERNET CONFIGURATION >>" ; HELP_INTERNET ; exit ;;
-  8) title "<< SECURE BOOT RESET >>" ; HELP_SECURE_BOOT ; exit ;;
-  9) HELP_UEFI ; exit ;;
+  7) title "<< INTERNET CONFIGURATION >>" ; help_internet ; exit ;;
+  8) title "<< SECURE BOOT RESET >>" ; help_secure_boot ; exit ;;
+  9) help_uefi ; exit ;;
 esac
 
 # -----------------------------------------------------------------------------
 # Initial checks
 # -----------------------------------------------------------------------------
 
-if [ "$SCRIPT_MODE" -le 0 ]; then
+if [[ "$SCRIPT_MODE" -le 0 ]]; then
 
   # Clear cache from other installations
-  [ -f "${CACHE_FILE}" ] && rm "${CACHE_FILE}"
+  rm -f "${CACHE_FILE}"
 
   # Prompt the user to choose a dual-boot mode
-  title="Arch Linux only or dual-boot?"
-  subtitle="You can use Arch Linux as the only OS. "
-  subtitle+="In this case, it will span the entire hard drive.\n"
-  subtitle+="Alternatively, you can install Arch Linux alongside "
-  subtitle+="an existing Windows installation.\n"
-  subtitle+="In that case, Arch Linux will span the remaining "
-  subtitle+="space on the hard drive."
-  options=("Arch Linux only (default)" "Dual-boot with Windows")
-  single_choice result options "$title" "$subtitle"
-  DUAL_BOOT_MODE="${result}"
-  echo "DUAL_BOOT_MODE=${DUAL_BOOT_MODE}" >> ${CACHE_FILE}
+  TITLE="Arch Linux only or dual-boot?"
+  SUBTITLE="You can use Arch Linux as the only OS. "
+  SUBTITLE+="In this case, it will span the entire hard drive.\n"
+  SUBTITLE+="Alternatively, you can install Arch Linux alongside "
+  SUBTITLE+="an existing Windows installation.\n"
+  SUBTITLE+="In that case, Arch Linux will span the remaining "
+  SUBTITLE+="space on the hard drive."
+  OPTIONS=("Arch Linux only (default)" "Dual-boot with Windows")
+  single_choice RESULT OPTIONS "$TITLE" "$SUBTITLE"
+  DUAL_BOOT_MODE="${RESULT}"
+  echo "DUAL_BOOT_MODE=${DUAL_BOOT_MODE}" >> "${CACHE_FILE}"
 
   # Prompt the user to choose a machine type
-  if [ "${DUAL_BOOT_MODE}" -eq 0 ]; then
-    title="Personal computer or server?"
-    subtitle="Installation for a personal computer includes "
-    subtitle+="a graphical interface and user-space applications.\n"
-    subtitle+="Server installation enables remote disk decryption, "
-    subtitle+="networking and containerization tools. "
-    options=("Personal computer (default)" "Server")
-    single_choice result options "$title" "$subtitle"
-    SERVER_MODE="${result}"
+  if [[ "${DUAL_BOOT_MODE}" -eq 0 ]]; then
+    TITLE="Personal computer or server?"
+    SUBTITLE="Installation for a personal computer includes "
+    SUBTITLE+="a graphical interface and user-space applications.\n"
+    SUBTITLE+="Server installation enables remote disk decryption, "
+    SUBTITLE+="networking and containerization tools. "
+    OPTIONS=("Personal computer (default)" "Server")
+    single_choice RESULT OPTIONS "$TITLE" "$SUBTITLE"
+    SERVER_MODE="${RESULT}"
   else
     SERVER_MODE="0"
   fi
-  echo "SERVER_MODE=${SERVER_MODE}" >> ${CACHE_FILE}
+  echo "SERVER_MODE=${SERVER_MODE}" >> "${CACHE_FILE}"
 
   # Prompt the user to choose a GPU driver
-  if [ "${SERVER_MODE}" -eq 0 ]; then
-    title="Which GPU do you have?"
-    subtitle="For an NVIDIA GPU, the script needs to install "
-    subtitle+="additional drivers and enable additional kernel settings."
-    options=("Integrated Intel/AMD GPU only (default)" \
+  if [[ "${SERVER_MODE}" -eq 0 ]]; then
+    TITLE="Which GPU do you have?"
+    SUBTITLE="For an NVIDIA GPU, the script needs to install "
+    SUBTITLE+="additional drivers and enable additional kernel settings."
+    OPTIONS=("Integrated Intel/AMD GPU only (default)" \
       "Discrete NVIDIA GPU" "Discrete AMD GPU")
-    single_choice result options "$title" "$subtitle"
-    GPU_MODE="${result}"
+    single_choice RESULT OPTIONS "$TITLE" "$SUBTITLE"
+    GPU_MODE="${RESULT}"
   else
     GPU_MODE="0"
   fi
-  echo "GPU_MODE=${GPU_MODE}" >> ${CACHE_FILE}
+  echo "GPU_MODE=${GPU_MODE}" >> "${CACHE_FILE}"
 
   # Clear CLI output
   title "<< PRE-INSTALLATION CHECKS >>\n"
@@ -698,7 +704,7 @@ if [ "$SCRIPT_MODE" -le 0 ]; then
   # Check that system is booted in UEFI mode
   status "Checking UEFI boot mode: "
   COUNT=$(ls /sys/firmware/efi/efivars 2>/dev/null | grep -c '.' || true)
-  if [ ${COUNT} -eq 0 ]; then
+  if [[ "${COUNT}" -eq 0 ]]; then
     fail "FAILED!"
     MSG_STR="Before proceeding with the installation, "
     MSG_STR+="please make sure the system is booted in UEFI mode."
@@ -714,7 +720,7 @@ if [ "$SCRIPT_MODE" -le 0 ]; then
   MSG_STR+="The output should contain: disabled (setup)."
   highlight "${MSG_STR}"
   bootctl status --no-pager 2>/dev/null | grep --color "Secure Boot" || true
-  confirm "Did you reset and disable Secure Boot" HELP_SECURE_BOOT
+  confirm "Did you reset and disable Secure Boot" help_secure_boot
 
   # Test Internet connection
   status "\nTesting Internet connection (takes few seconds): "
@@ -723,23 +729,22 @@ if [ "$SCRIPT_MODE" -le 0 ]; then
     timedatectl set-ntp true
   else
     fail "FAILED!"
-    HELP_INTERNET
-    exit
+    help_internet
+    exit 1
   fi
 
   # Check system clock synchronization
   title "Checking time synchronization:"
   timedatectl status | grep -E 'Local time|synchronized'
   confirm "Is system time correct and synchronized"
-  
+
   # Detect CPU vendor
-  CPU=$(grep vendor_id /proc/cpuinfo)
-  if [[ ${CPU} == *"AuthenticAMD"* ]]; then
+  if grep -q AuthenticAMD /proc/cpuinfo; then
     MICROCODE=amd-ucode
   else
     MICROCODE=intel-ucode
   fi
-  echo "MICROCODE=${MICROCODE}" >> ${CACHE_FILE}
+  echo "MICROCODE=${MICROCODE}" >> "${CACHE_FILE}"
 
 fi
 
@@ -747,58 +752,60 @@ fi
 # Disk configuration
 # -----------------------------------------------------------------------------
 
-if [ "$SCRIPT_MODE" -le 1 ]; then
+if [[ "$SCRIPT_MODE" -le 1 ]]; then
 
   # Choose the target drive
   load_cache
-  title="\n<< DISK CONFIGURATION >>"
-  subtitle="Choose a target drive for the installation "
-  subtitle+="(entire block device, not a partition):"
+  TITLE="\n<< DISK CONFIGURATION >>"
+  SUBTITLE="Choose a target drive for the installation "
+  SUBTITLE+="(entire block device, not a partition):"
   # Obtain information about disk drives
-  raw=$(lsblk -dno NAME,SIZE,TRAN,MODEL | awk -v OFS='|' '{
+  RAW=$(lsblk -dno NAME,SIZE,TRAN,MODEL | awk -v OFS='|' '{
     model = substr($0, index($0, $4),20); print "/dev/" $1, $3, $2, model}')
-  mapfile -t options < <(printf '%s\n' "$raw" | column -t  -s "|" -o " | ")
+  mapfile -t OPTIONS < <(printf '%s\n' "$RAW" | column -t  -s "|" -o " | ")
   # Display options and wait for user response
-  single_choice result options "${title}" "${subtitle}"
-  DISK="${options[$result]%% *}"
-  echo "DISK=${DISK}" >> ${CACHE_FILE}
-  
+  single_choice RESULT OPTIONS "${TITLE}" "${SUBTITLE}"
+  DISK="${OPTIONS[$RESULT]%% *}"
+  echo "DISK=${DISK}" >> "${CACHE_FILE}"
+
   # Partition the target drive
-  if [ "${DUAL_BOOT_MODE}" -eq 1 ]; then
-    NPART=$(sgdisk -p "${DISK}" | grep -E '^\s+[0-9]+' | wc -l)
-    if [ "${NPART}" -eq 4 ]; then
-      # Windows creates 4 partitions, including an EFI boot partition.
-      # Arch Linux requires 2 partitions: an EFI partition and an LVM pool.
-      # Second EFI partition is recommended to prevent Windows Update
-      # from messing up Arch Linux boot images.
-      MSG_STR="Proceeding will add two partitions to ${RED}${DISK}${BLUE} "
-      MSG_STR+="without touching Windows partitions. Do you agree"
-      confirm "${MSG_STR}"
-      sgdisk ${DISK} \
-        -n 5:0:+4096M -t 5:ef00 -c 5:LINEFI \
-        -n 6:0:0 -t 6:8e00 -c 6:LVM &>/dev/null
+  if [[ "${DUAL_BOOT_MODE}" -eq 1 ]]; then
+    NPART=$(sgdisk -p "${DISK}" | grep -cE '^\s+[0-9]+' || true)
+    # Windows creates 4 partitions, including an EFI boot partition.
+    # Arch Linux requires 2 partitions: an EFI partition and an LVM pool.
+    # Second EFI partition is recommended to prevent Windows Update
+    # from messing up Arch Linux boot images.
+    if [[ "${NPART}" -ne 4 ]]; then
+      error "expected 4 Windows partitions on ${DISK}, found ${NPART}"
+      exit 1
     fi
+    MSG_STR="Proceeding will add two partitions to ${RED}${DISK}${BLUE} "
+    MSG_STR+="without touching Windows partitions. Do you agree"
+    confirm "${MSG_STR}"
+    sgdisk "${DISK}" \
+      -n 5:0:+4096M -t 5:ef00 -c 5:LINEFI \
+      -n 6:0:0 -t 6:8e00 -c 6:LVM &>/dev/null
   else
     MSG_STR="Proceeding will erase all data on "
     MSG_STR+="${RED}${DISK}${BLUE}. Do you agree"
     confirm "${MSG_STR}"
-    wipefs -af ${DISK} &>/dev/null
-    sgdisk ${DISK} -Zo -I \
+    wipefs -af "${DISK}" &>/dev/null
+    sgdisk "${DISK}" -Zo -I \
       -n 1:0:4096M -t 1:ef00 -c 1:LINEFI \
       -n 2:0:0 -t 2:8e00 -c 2:LVM &>/dev/null
   fi
-  highlight "\nCurrent partition table:" && sgdisk -p ${DISK}
+  highlight "\nCurrent partition table:" && sgdisk -p "${DISK}"
   confirm "Do you want to proceed with the installation"
 
   title "\n<< FULL-DISK ENCRYPTION >>\n"
 
   # Notify kernel about filesystem changes and fetch partition labels
   highlight "Updating information about disk partitions, please wait."
-  sleep 5 ; partprobe ${DISK} ; sleep 5
+  partprobe "${DISK}" ; udevadm settle
   EFI="$(lsblk -nrpo NAME,PARTLABEL "${DISK}" | awk '$2 == "LINEFI" { print $1; exit }')"
   LVM="$(lsblk -nrpo NAME,PARTLABEL "${DISK}" | awk '$2 == "LVM" { print $1; exit }')"
-  echo "EFI=${EFI}" >> ${CACHE_FILE}
-  echo "LVM=${LVM}" >> ${CACHE_FILE}
+  echo "EFI=${EFI}" >> "${CACHE_FILE}"
+  echo "LVM=${LVM}" >> "${CACHE_FILE}"
 
   # Set up LUKS encryption for the LVM partition
   MSG_STR="Setting up a LUKS-encrypted container on the LVM partition. "
@@ -806,57 +813,56 @@ if [ "$SCRIPT_MODE" -le 1 ]; then
   highlight "${MSG_STR}"
   modprobe dm-crypt
   retry_cmd cryptsetup luksFormat --cipher=aes-xts-plain64 \
-    --key-size=512 --verify-passphrase ${LVM}
+    --key-size=512 --verify-passphrase "${LVM}"
   MSG_STR="\nOpening the newly created LUKS container. "
   MSG_STR+="Please, re-enter the chosen password."
   highlight "${MSG_STR}"
-  retry_cmd cryptsetup open --type luks ${LVM} lvm
+  retry_cmd cryptsetup open --type luks "${LVM}" lvm
   MAP_LVM="/dev/mapper/lvm"
-  echo "MAP_LVM=${MAP_LVM}" >> ${CACHE_FILE}
+  echo "MAP_LVM=${MAP_LVM}" >> "${CACHE_FILE}"
   trap trap_error EXIT ERR INT TERM
 
   # Create LVM volumes, format and mount partitions
   highlight "\nCreating and mounting filesystems:"
-  pvcreate ${MAP_LVM} && vgcreate main ${MAP_LVM}
+  pvcreate "${MAP_LVM}" && vgcreate main "${MAP_LVM}"
   lvcreate -L18G main -n swap
   lvcreate -l 100%FREE main -n root
   SWAP="/dev/mapper/main-swap"
   ROOT="/dev/mapper/main-root"
-  echo "SWAP=${SWAP}" >> ${CACHE_FILE}
-  echo "ROOT=${ROOT}" >> ${CACHE_FILE}
-  mkfs.fat -F 32 ${EFI} &>/dev/null
-  mkfs.ext4 ${ROOT} &>/dev/null
-  mkswap ${SWAP} && swapon ${SWAP}
-  mount ${ROOT} /mnt
+  echo "SWAP=${SWAP}" >> "${CACHE_FILE}"
+  echo "ROOT=${ROOT}" >> "${CACHE_FILE}"
+  mkfs.fat -F 32 "${EFI}" &>/dev/null
+  mkfs.ext4 "${ROOT}" &>/dev/null
+  mkswap "${SWAP}" && swapon "${SWAP}"
+  mount "${ROOT}" /mnt
   mkdir /mnt/efi
-  mount ${EFI} /mnt/efi
+  mount "${EFI}" /mnt/efi
 
   # Get partition UUID's. Note that "mkfs" resets UUID.
-  EFI_UUID="$(lsblk ${DISK} -o UUID,PARTLABEL | grep LINEFI | cut -d " " -f1)"
-  LVM_UUID="$(lsblk ${DISK} -o UUID,PARTLABEL | grep LVM | cut -d " " -f1)"
-  SWAP_UUID="$(lsblk ${DISK} -o UUID,NAME | grep main-swap | cut -d " " -f1)"
-  ROOT_UUID="$(lsblk ${DISK} -o UUID,NAME | grep main-root | cut -d " " -f1)"
+  # Low-level probing (-p) bypasses the blkid cache, which is stale after mkfs
+  EFI_UUID="$(blkid -p -s UUID -o value "${EFI}")"
+  LVM_UUID="$(blkid -p -s UUID -o value "${LVM}")"
+  SWAP_UUID="$(blkid -p -s UUID -o value "${SWAP}")"
+  ROOT_UUID="$(blkid -p -s UUID -o value "${ROOT}")"
+  # EFI_UUID="$(lsblk ${DISK} -o UUID,PARTLABEL | grep LINEFI | cut -d " " -f1)"
+  # LVM_UUID="$(lsblk ${DISK} -o UUID,PARTLABEL | grep LVM | cut -d " " -f1)"
+  # SWAP_UUID="$(lsblk ${DISK} -o UUID,NAME | grep main-swap | cut -d " " -f1)"
+  # ROOT_UUID="$(lsblk ${DISK} -o UUID,NAME | grep main-root | cut -d " " -f1)"
 
-  # Caching variables
-  echo "EFI=${EFI}" >> ${CACHE_FILE}
-  echo "LVM=${LVM}" >> ${CACHE_FILE}
-  echo "MAP_LVM=${MAP_LVM}" >> ${CACHE_FILE}
-  echo "SWAP=${SWAP}" >> ${CACHE_FILE}
-  echo "ROOT=${ROOT}" >> ${CACHE_FILE}
-  echo "EFI_UUID=${EFI_UUID}" >> ${CACHE_FILE}
-  echo "LVM_UUID=${LVM_UUID}" >> ${CACHE_FILE}
-  echo "SWAP_UUID=${SWAP_UUID}" >> ${CACHE_FILE}
-  echo "ROOT_UUID=${ROOT_UUID}" >> ${CACHE_FILE}
+  # Caching variables (others are cached earlier)
+  echo "EFI_UUID=${EFI_UUID}" >> "${CACHE_FILE}"
+  echo "LVM_UUID=${LVM_UUID}" >> "${CACHE_FILE}"
+  echo "SWAP_UUID=${SWAP_UUID}" >> "${CACHE_FILE}"
+  echo "ROOT_UUID=${ROOT_UUID}" >> "${CACHE_FILE}"
   confirm "Do you want to proceed with the installation"
 
 fi
-
 
 # -----------------------------------------------------------------------------
 # Package installation
 # -----------------------------------------------------------------------------
 
-if [ "$SCRIPT_MODE" -le 2 ]; then
+if [[ "$SCRIPT_MODE" -le 2 ]]; then
 
   title "\n<< PACKAGE INSTALLATION >>\n"
 
@@ -874,8 +880,7 @@ if [ "$SCRIPT_MODE" -le 2 ]; then
   # Optimize pacman
   highlight "\nLooking up fastest download mirrors, please wait and ignore warnings."
   # Enable parallel downloads for pacstrap
-  sed -i 's,#ParallelDownloads = 5,ParallelDownloads = 20,g' /etc/pacman.conf
-  sed -i 's,ParallelDownloads = 5,ParallelDownloads = 20,g' /etc/pacman.conf
+  sed -i 's,^#\?ParallelDownloads.*,ParallelDownloads = 25,' /etc/pacman.conf
   # Find fastest pacman mirrors
   reflector --country Austria,Germany --latest 15 --protocol https \
     --sort rate --save /etc/pacman.d/mirrorlist
@@ -905,7 +910,7 @@ if [ "$SCRIPT_MODE" -le 2 ]; then
   # Hardening tools
   PKGS+=(apparmor)
   # Software for a personal computer:
-  if [ "${SERVER_MODE}" -eq 0 ]; then
+  if [[ "${SERVER_MODE}" -eq 0 ]]; then
     # GNOME desktop environment - base packages
     PKGS+=(gdm gnome-control-center gnome-terminal)
     PKGS+=(wl-clipboard gnome-keyring xdg-desktop-portal)
@@ -926,21 +931,21 @@ if [ "$SCRIPT_MODE" -le 2 ]; then
     PKGS+=(flatpak)
   fi
   # Intel/AMD iGPU drivers (default)
-  if [ "${MICROCODE}" = "intel-ucode" ]; then
+  if [[ "${MICROCODE}" = "intel-ucode" ]]; then
     PKGS+=(mesa vulkan-intel)
   else
     PKGS+=(mesa vulkan-radeon)
   fi
   # NVIDIA dGPU drivers (if requested)
-  if [ "${GPU_MODE}" -eq 1 ]; then
+  if [[ "${GPU_MODE}" -eq 1 ]]; then
     PKGS+=(nvidia)
   fi
   # AMD dGPU drivers (if requested)
-  if [ "${GPU_MODE}" -eq 2 ]; then
+  if [[ "${GPU_MODE}" -eq 2 ]]; then
     PKGS+=(vulkan-radeon libva-mesa-driver mesa-vdpau)
   fi
   # Server software (if requested)
-  if [ "${SERVER_MODE}" -eq 1 ]; then
+  if [[ "${SERVER_MODE}" -eq 1 ]]; then
     # Minimalistic SSH server implementation, good for initramfs
     PKGS+=(dropbear)
     # Docker
@@ -960,19 +965,19 @@ if [ "$SCRIPT_MODE" -le 2 ]; then
   systemctl enable systemd-resolved.service --root=/mnt &>/dev/null
   systemctl enable systemd-timesyncd.service --root=/mnt &>/dev/null
   systemctl enable apparmor.service --root=/mnt &>/dev/null
-  if [ "${SERVER_MODE}" -eq 0 ]; then
+  if [[ "${SERVER_MODE}" -eq 0 ]]; then
     systemctl enable bluetooth --root=/mnt &>/dev/null
     systemctl enable gdm.service --root=/mnt &>/dev/null
   fi
-  if [ "${GPU_MODE}" -eq 1 ]; then
+  if [[ "${GPU_MODE}" -eq 1 ]]; then
     systemctl enable nvidia-suspend.service --root=/mnt &>/dev/null
     systemctl enable nvidia-hibernate.service --root=/mnt &>/dev/null
     systemctl enable nvidia-resume.service --root=/mnt &>/dev/null
   fi
 
   # Mask unused services
-  sudo systemctl mask 'systemd-pcrlogin@.service' --root=/mnt &>/dev/null
-  if [ "${SERVER_MODE}" -eq 0 ]; then
+  systemctl mask 'systemd-pcrlogin@.service' --root=/mnt &>/dev/null
+  if [[ "${SERVER_MODE}" -eq 0 ]]; then
     systemctl mask geoclue.service --root=/mnt &>/dev/null
     systemctl mask org.gnome.SettingsDaemon.Wacom.service --root=/mnt &>/dev/null
     systemctl mask org.gnome.SettingsDaemon.Smartcard.service --root=/mnt &>/dev/null
@@ -980,88 +985,82 @@ if [ "$SCRIPT_MODE" -le 2 ]; then
 
 fi
 
-
 # -----------------------------------------------------------------------------
 # User configuration
 # -----------------------------------------------------------------------------
 
-if [ "$SCRIPT_MODE" -le 3 ]; then
+if [[ "$SCRIPT_MODE" -le 3 ]]; then
 
   title "\n<< USER AND ROOT USER CONFIGURATION >>\n"
 
   # Set hostname
-  ask RESPONSE "Choose a hostname (name of this computer):" && HOSTNAME="${RESPONSE}"
-  echo "${HOSTNAME}" > /mnt/etc/hostname
+  ask HOST_NAME "Choose a hostname (name of this computer):"
+  echo "${HOST_NAME}" > /mnt/etc/hostname
   MSG_STR="127.0.0.1   localhost\n"
   MSG_STR+="::1         localhost\n"
-  MSG_STR+="127.0.1.1   ${HOSTNAME}.localdomain   ${HOSTNAME}"
+  MSG_STR+="127.0.1.1   ${HOST_NAME}.localdomain   ${HOST_NAME}"
   echo -e "${MSG_STR}" > /mnt/etc/hosts
 
   # Set up locale
   echo "en_IE.UTF-8 UTF-8"  > /mnt/etc/locale.gen
   echo "LANG=en_IE.UTF-8" > /mnt/etc/locale.conf
-  echo "KEYMAP=us" >> /mnt/etc/vconsole.conf
-  echo "FONT=ter-132b" >> /mnt/etc/vconsole.conf
+  echo -e "KEYMAP=us\nFONT=ter-132b" > /mnt/etc/vconsole.conf
   arch-chroot /mnt locale-gen &>/dev/null
 
   # Set up the timezone
   arch-chroot /mnt ln -sf /usr/share/zoneinfo/Europe/Berlin /etc/localtime
 
   # Prepare initramfs SSH access for server installations
-  if [ "${SERVER_MODE}" -eq 1 ]; then
+  if [[ "${SERVER_MODE}" -eq 1 ]]; then
 
-    title="\n<< SSH KEY LOCATION >>"
-    subtitle="Choose the installation USB drive "
-    subtitle+="(entire block device, not a partition):"
-    raw=$(lsblk -dno NAME,SIZE,TRAN,MODEL |
+    TITLE="\n<< SSH KEY LOCATION >>"
+    SUBTITLE="Choose the installation USB drive "
+    SUBTITLE+="(entire block device, not a partition):"
+    RAW=$(lsblk -dno NAME,SIZE,TRAN,MODEL |
       awk -v OFS='|' '{
         model = substr($0, index($0, $4),20)
         print "/dev/" $1, $3, $2, model
       }')
-    mapfile -t options < <(printf '%s\n' "$raw" | column -t -s "|" -o " | ")
-    single_choice result options "${title}" "${subtitle}"
-    USB_DISK="${options[$result]%% *}"
-    echo "USB_DISK=${USB_DISK}" >> ${CACHE_FILE}
+    mapfile -t OPTIONS < <(printf '%s\n' "$RAW" | column -t -s "|" -o " | ")
+    single_choice RESULT OPTIONS "${TITLE}" "${SUBTITLE}"
+    USB_DISK="${OPTIONS[$RESULT]%% *}"
+    echo "USB_DISK=${USB_DISK}" >> "${CACHE_FILE}"
 
     USB_PART="$(lsblk -nrpo NAME,PARTNUM "${USB_DISK}" | awk '$2 == "3" { print $1; exit }')"
-    [ -n "${USB_PART}" ] || {
+    [[ -n "${USB_PART}" ]] || {
       error "partition 3 is missing on ${USB_DISK}"
       exit 1
     }
 
-    mkdir -p /mnt/tmp/usbkey
-    mount "${USB_PART}" /mnt/tmp/usbkey
+    mkdir -p "${USB_MNT}"
+    mount "${USB_PART}" "${USB_MNT}"
     mkdir -p /mnt/etc/dropbear/initramfs
     mkdir -p /mnt/etc/initcpio/install
     mkdir -p /mnt/etc/systemd/network /mnt/etc/systemd/system
 
-    KEY_FILE="$(find /mnt/tmp/usbkey -maxdepth 2 \( -name authorized_keys -o -name '*.pub' \) | head -n 1)"
-    [ -n "${KEY_FILE}" ] || {
+    KEY_FILE="$(find "${USB_MNT}" -maxdepth 2 \
+      \( -name authorized_keys -o -name '*.pub' \) | head -n 1)"
+    [[ -n "${KEY_FILE}" ]] || {
       error "no public key found on ${USB_PART}"
-      umount /mnt/tmp/usbkey
-      rmdir /mnt/tmp/usbkey
       exit 1
     }
     KEY_LINE="$(grep -m1 '^ssh-ed25519 ' "${KEY_FILE}" || true)"
-    [ -n "${KEY_LINE}" ] || {
+    [[ -n "${KEY_LINE}" ]] || {
       error "ed25519 public key not found in ${KEY_FILE}"
-      umount /mnt/tmp/usbkey
-      rmdir /mnt/tmp/usbkey
       exit 1
     }
     MSG_STR="no-port-forwarding,no-agent-forwarding,no-X11-forwarding "
     MSG_STR+="${KEY_LINE}"
     echo "${MSG_STR}" > /mnt/etc/dropbear/initramfs/authorized_keys
-    umount /mnt/tmp/usbkey
-    rmdir /mnt/tmp/usbkey
+    umount "${USB_MNT}"
 
-    title="\n<< INITRAMFS NETWORK CONFIGURATION >>"
+    title "\n<< INITRAMFS NETWORK CONFIGURATION >>"
     INITRD_ADDRESS="192.168.1.50/24"
     INITRD_GATEWAY="192.168.1.1"
     INITRD_DNS="${INITRD_GATEWAY}"
-    echo "INITRD_ADDRESS=${INITRD_ADDRESS}" >> ${CACHE_FILE}
-    echo "INITRD_GATEWAY=${INITRD_GATEWAY}" >> ${CACHE_FILE}
-    echo "INITRD_DNS=${INITRD_DNS}" >> ${CACHE_FILE}
+    echo "INITRD_ADDRESS=${INITRD_ADDRESS}" >> "${CACHE_FILE}"
+    echo "INITRD_GATEWAY=${INITRD_GATEWAY}" >> "${CACHE_FILE}"
+    echo "INITRD_DNS=${INITRD_DNS}" >> "${CACHE_FILE}"
 
     MSG_STR="[Match]\n"
     MSG_STR+="Name=en* eth*\n\n"
@@ -1131,7 +1130,7 @@ if [ "$SCRIPT_MODE" -le 3 ]; then
   title "Choose a password for ${STANDARD_USER}:"
   retry_cmd arch-chroot /mnt passwd "${STANDARD_USER}"
   sed -i 's/# \(%wheel ALL=(ALL\(:ALL\|\)) ALL\)/\1/g' /mnt/etc/sudoers
-  if [ "${SERVER_MODE}" -eq 0 ]; then
+  if [[ "${SERVER_MODE}" -eq 0 ]]; then
     MSG_STR="[daemon]\n"
     MSG_STR+="WaylandEnable=True\n"
     MSG_STR+="AutomaticLoginEnable=True\n"
@@ -1139,17 +1138,14 @@ if [ "$SCRIPT_MODE" -le 3 ]; then
     echo -e "${MSG_STR}" > /mnt/etc/gdm/custom.conf
   fi
 
-  # GitHub repository containing necessary dotfiles
-  RESOURCES="https://raw.githubusercontent.com/mkmaslov/automate/refs/heads/main/lib"
-  curl -s "${RESOURCES}/dotfiles/.zshrc" > "/mnt/home/${ADMIN_USER}/.zshrc"
-  curl -s "${RESOURCES}/dotfiles/.zshrc" > "/mnt/home/${STANDARD_USER}/.zshrc"
-  curl -s "${RESOURCES}/dotfiles/.bashrc" > "/mnt/home/${ADMIN_USER}/.bashrc"
-  curl -s "${RESOURCES}/dotfiles/.zshrc" > "/mnt/root/.zshrc"
-  curl -s "${RESOURCES}/dotfiles/.bashrc" > "/mnt/home/${STANDARD_USER}/.bashrc"
-  cp "/mnt/home/${STANDARD_USER}/.bashrc" "/mnt/root/.bashrc"
+  # Download dotfiles once (to root's home), then copy them to the users
+  download "${URL_REPO}/lib/dotfiles/.zshrc" /mnt/root/.zshrc
+  download "${URL_REPO}/lib/dotfiles/.bashrc" /mnt/root/.bashrc
+  for USER_DIR in "/mnt/home/${ADMIN_USER}" "/mnt/home/${STANDARD_USER}"; do
+    cp /mnt/root/.zshrc /mnt/root/.bashrc "${USER_DIR}/"
+  done
   arch-chroot /mnt chown -R "${ADMIN_USER}:${ADMIN_USER}" "/home/${ADMIN_USER}"
   arch-chroot /mnt chown -R "${STANDARD_USER}:${STANDARD_USER}" "/home/${STANDARD_USER}"
-  arch-chroot /mnt chsh -s /bin/zsh "${ADMIN_USER}"
   arch-chroot /mnt chsh -s /bin/zsh root
 
   # Set up environment variables
@@ -1158,30 +1154,24 @@ if [ "$SCRIPT_MODE" -le 3 ]; then
   MSG_STR+="# Choose Wayland by default.\n"
   MSG_STR+="QT_QPA_PLATFORM=wayland;xcb\n"
   MSG_STR+="ELECTRON_OZONE_PLATFORM_HINT=auto"
-  [ "${GPU_MODE}" -eq 1 ] && MSG_STR+="\nGBM_BACKEND=nvidia-drm"
+  [[ "${GPU_MODE}" -eq 1 ]] && MSG_STR+="\nGBM_BACKEND=nvidia-drm"
   echo -e "${MSG_STR}" > /mnt/etc/environment
 
-  if [ "${SERVER_MODE}" -eq 0 ]; then
+  if [[ "${SERVER_MODE}" -eq 0 ]]; then
     # Configure Plymouth theme
-    echo "Theme=bgrt" >> /mnt/etc/plymouth/plymouthd.conf
-    echo "ShowDelay=0" >> /mnt/etc/plymouth/plymouthd.conf
-  fi
-  
-  if [ "${SERVER_MODE}" -eq 0 ]; then
+    echo -e "[Daemon]\nTheme=bgrt\nShowDelay=0" \
+      > /mnt/etc/plymouth/plymouthd.conf
     # Create default directory for PulseAudio. (to avoid journalctl warning)
     mkdir -p /mnt/etc/pulse/default.pa.d
   fi
   # Enable parallel downloads in pacman.
-  sed -i 's,#ParallelDownloads = 5,ParallelDownloads = 25,g' /mnt/etc/pacman.conf
-  sed -i 's,ParallelDownloads = 5,ParallelDownloads = 25,g' /mnt/etc/pacman.conf
+  sed -i 's,^#\?ParallelDownloads.*,ParallelDownloads = 25,' /mnt/etc/pacman.conf
   # Enable colors in pacman.
   sed -i "s,#Color,Color,g" /mnt/etc/pacman.conf
   # Enable AppArmor cache.
   sed -i "s,#write-cache,write-cache,g" /mnt/etc/apparmor/parser.conf
-  # Configure firewall.
-  arch-chroot /mnt /usr/bin/ufw enable
-  arch-chroot /mnt /usr/bin/ufw default deny incoming
-  arch-chroot /mnt /usr/bin/ufw default allow outgoing
+  # Enable firewall (default policy: deny incoming, allow outgoing).
+  sed -i 's,^ENABLED=.*,ENABLED=yes,' /mnt/etc/ufw/ufw.conf
   confirm "Do you want to proceed with the installation"
 
 fi
@@ -1190,15 +1180,15 @@ fi
 # Unified Kernel Image configuration
 # -----------------------------------------------------------------------------
 
-if [ "$SCRIPT_MODE" -le 4 ]; then
-  
+if [[ "$SCRIPT_MODE" -le 4 ]]; then
+
   title "\n<< UNIFIED KERNEL IMAGE CREATION >>\n"
 
   # Configure disk mapping during decryption
   MSG_STR="lvm UUID=${LVM_UUID} - luks,password-echo=no,"
   MSG_STR+="x-systemd.device-timeout=0,timeout=0,no-read-workqueue,"
   MSG_STR+="no-write-workqueue,discard"
-  echo -e "${MSG_STR}" >> /mnt/etc/crypttab.initramfs
+  echo -e "${MSG_STR}" > /mnt/etc/crypttab.initramfs
 
   # Configure disk mapping after decryption
   MSG_STR="UUID=${EFI_UUID}    /efi   vfat    "
@@ -1207,7 +1197,7 @@ if [ "$SCRIPT_MODE" -le 4 ]; then
   MSG_STR+="defaults                         0    0\n"
   MSG_STR+="UUID=${SWAP_UUID}   none   swap    "
   MSG_STR+="defaults                         0    0\n"
-  echo -e "${MSG_STR}" >> /mnt/etc/fstab
+  echo -e "${MSG_STR}" > /mnt/etc/fstab
 
   # Change mkinitcpio hooks
   #MSG_STR="s,HOOKS=(base udev autodetect microcode modconf kms keyboard "
@@ -1221,18 +1211,18 @@ if [ "$SCRIPT_MODE" -le 4 ]; then
   #sed -i "${MSG_STR}" /mnt/etc/mkinitcpio.conf
 
   # Change mkinitcpio hooks
-  hooks=(base systemd keyboard autodetect microcode modconf kms sd-vconsole block)
-  [ "${SERVER_MODE}" -eq 1 ] && hooks+=(dropbear) || hooks+=(plymouth)
-  hooks+=(sd-encrypt lvm2 filesystems fsck)
-  hooks_line="HOOKS=(${hooks[*]})"
+  HOOKS=(base systemd keyboard autodetect microcode modconf kms sd-vconsole block)
+  [[ "${SERVER_MODE}" -eq 1 ]] && HOOKS+=(dropbear) || HOOKS+=(plymouth)
+  HOOKS+=(sd-encrypt lvm2 filesystems fsck)
+  HOOKS_LINE="HOOKS=(${HOOKS[*]})"
   if grep -qE '^[[:space:]]*HOOKS=' /mnt/etc/mkinitcpio.conf; then
-    sed -i -E "s|^[[:space:]]*HOOKS=.*|${hooks_line}|" /mnt/etc/mkinitcpio.conf
+    sed -i -E "s|^[[:space:]]*HOOKS=.*|${HOOKS_LINE}|" /mnt/etc/mkinitcpio.conf
   else
-    printf '\n%s\n' "${hooks_line}" >> /mnt/etc/mkinitcpio.conf
+    printf '\n%s\n' "${HOOKS_LINE}" >> /mnt/etc/mkinitcpio.conf
   fi
-  
+
   # Add mkinitcpio modules for NVIDIA driver
-  if [ "${GPU_MODE}" -eq 1 ]; then
+  if [[ "${GPU_MODE}" -eq 1 ]]; then
     MSG_STR="s,MODULES=(),MODULES=(nvidia "
     MSG_STR+="nvidia_modeset nvidia_uvm nvidia_drm),g"
     sed -i "${MSG_STR}" /mnt/etc/mkinitcpio.conf
@@ -1249,19 +1239,21 @@ if [ "$SCRIPT_MODE" -le 4 ]; then
   # Create Unified Kernel Image
   title "Creating Unified Kernel Image:"
   # Kernel parameters: disk mapping
-  CMDLINE="root=UUID=${ROOT_UUID} resume=UUID=${SWAP_UUID} "
-  CMDLINE+="cryptdevice=UUID=${LVM_UUID}:main rw "
+  CMDLINE="root=UUID=${ROOT_UUID} resume=UUID=${SWAP_UUID} rw "
+  # LUKS container is opened via crypttab.initramfs (sd-encrypt hook),
+  # "cryptdevice=" is only used by the legacy "encrypt" hook
+  #CMDLINE+="cryptdevice=UUID=${LVM_UUID}:main rw "
   # Fallback image should contain minimal amount of kernel parameters
-  echo ${CMDLINE} > /mnt/etc/kernel/cmdline_fallback
+  echo "${CMDLINE}" > /mnt/etc/kernel/cmdline_fallback
   # Kernel parameters: NVIDIA drivers
-  if [ "${GPU_MODE}" -eq 1 ]; then
+  if [[ "${GPU_MODE}" -eq 1 ]]; then
     CMDLINE+="nvidia_drm.modeset=1 nvidia_drm.fbdev=1 "
     MSG_STR="options nvidia NVreg_PreserveVideoMemoryAllocations=1 "
     MSG_STR+="NVreg_TemporaryFilePath=/var/tmp"
     echo "${MSG_STR}" > /mnt/etc/modprobe.d/nvidia-power-management.conf
   fi
   # Kernel parameters: LUKS splash screen
-  if [ "${SERVER_MODE}" -eq 0 ]; then
+  if [[ "${SERVER_MODE}" -eq 0 ]]; then
     CMDLINE+="quiet splash "
   fi
   # Kernel parameters: Audit framework
@@ -1273,7 +1265,7 @@ if [ "$SCRIPT_MODE" -le 4 ]; then
   CMDLINE+="mitigations=auto "
   # Kernel parameters: disable IPv6
   CMDLINE+="ipv6.disable=1 "
-  echo ${CMDLINE} > /mnt/etc/kernel/cmdline
+  echo "${CMDLINE}" > /mnt/etc/kernel/cmdline
   # Create mkinitcpio preset
   MSG_STR="ALL_config=\"/etc/mkinitcpio.conf\"\n"
   MSG_STR+="ALL_kver=\"/boot/vmlinuz-linux\"\n"
@@ -1295,10 +1287,10 @@ fi
 # Secure Boot and UEFI configuration
 # -----------------------------------------------------------------------------
 
-if [ "$SCRIPT_MODE" -le 5 ]; then
-  
+if [[ "$SCRIPT_MODE" -le 5 ]]; then
+
   title "\n<< SECURE BOOT AND UEFI CONFIGURATION >>\n"
-  
+
   # Configure Secure Boot
   highlight "Configuring Secure Boot:"
   highlight "This operation may display some errors, ignore them unless the script fails."
@@ -1308,29 +1300,25 @@ if [ "$SCRIPT_MODE" -le 5 ]; then
   arch-chroot /mnt sbctl create-keys
   # Enroll Secure Boot keys
   # If default enrollment does not work - enroll using --microsoft flag
-  if arch-chroot /mnt sbctl enroll-keys; then
-    status=0
-  else
-    status=$?
-  fi
-  [ "${status}" -ne 0 ] && arch-chroot /mnt sbctl enroll-keys --microsoft
+  arch-chroot /mnt sbctl enroll-keys ||
+    arch-chroot /mnt sbctl enroll-keys --microsoft
   # Sign UKIs using Secure Boot keys
   arch-chroot /mnt sbctl sign --save /efi/EFI/Linux/arch-linux.efi
   arch-chroot /mnt sbctl sign --save /efi/EFI/Linux/arch-linux-fallback.efi
   confirm "Do you want to proceed with the installation"
   # Create UEFI boot entries
   title "\nCreating UEFI boot entries:"
-  if [ "${DUAL_BOOT_MODE}" -eq 0 ]; then PART_NUM=1; else PART_NUM=5; fi
-  efibootmgr --create --disk ${DISK} --part ${PART_NUM} \
+  if [[ "${DUAL_BOOT_MODE}" -eq 0 ]]; then PART_NUM=1; else PART_NUM=5; fi
+  efibootmgr --create --disk "${DISK}" --part "${PART_NUM}" \
     --label "Arch Linux" --loader "EFI\\Linux\\arch-linux.efi"
-  efibootmgr --create --disk ${DISK} --part ${PART_NUM} \
+  efibootmgr --create --disk "${DISK}" --part "${PART_NUM}" \
     --label "Arch Linux (fallback)" --loader "EFI\\Linux\\arch-linux-fallback.efi"
   success "UEFI boot entries successfully created!"
   confirm "Finish the installation"
   # Finish the installation.
   clear ; success "<< Arch Linux installation completed!>>\n"
   efibootmgr
-  HELP_UEFI
+  help_uefi
 
 fi
 

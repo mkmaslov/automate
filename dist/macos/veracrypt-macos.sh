@@ -562,7 +562,7 @@ case "${1:-}" in
     --unmount) vc_unmount ;;
     --create-drive) vc_create_drive ;;
     -h|--help|"") usage ;;
-    *) error "Unknown argument: $1"; usage; ;;
+    *) error "Unknown argument: $1"; usage ;;
 esac
 
 #------------------------------------------------------------------------------
