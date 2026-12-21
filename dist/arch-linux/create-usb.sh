@@ -427,6 +427,21 @@ choose_disk_macos() {
   printf -v "$output_var" '%s' "${options[$choice]%% *}"
 }
 
+# Choose a disk drive on Linux
+choose_disk_linux() {
+  local OUTPUT_VAR="${1:-}" TITLE="${2:-}" SUBTITLE="${3:-}"
+  local RAW CHOICE
+  local -a OPTIONS
+  # Raw output escapes spaces inside values as "\x20" and keeps empty
+  # columns, so fields can be split on single spaces. Empty transport -> "-".
+  RAW=$(lsblk -dnro NAME,SIZE,TRAN,MODEL | awk -F'[ ]' -v OFS='|' '{
+    gsub(/\\x20/, " ", $4); if ($3 == "") $3 = "-"
+    print "/dev/" $1, $3, $2, substr($4, 1, 20)}')
+  mapfile -t OPTIONS < <(printf '%s\n' "$RAW" | column -t -s "|" -o " | ")
+  single_choice CHOICE OPTIONS "$TITLE" "$SUBTITLE"
+  printf -v "$OUTPUT_VAR" '%s' "${OPTIONS[$CHOICE]%% *}"
+}
+
 # Unmount all partitions of a chosen disk drive
 unmount_disk_partitions() {
   local DISK=$1
@@ -517,14 +532,7 @@ success "Signature confirmed."
 
 # Prompt for a target drive
 TITLE="Select a USB drive (entire block device, not a partition):"
-# Obtain information about disk drives
-RAW=$(lsblk -dno NAME,SIZE,TRAN,MODEL | awk -v OFS='|' '{
-  MODEL = substr($0, index($0, $4),20); print "/dev/" $1, $3, $2, MODEL}')
-mapfile -t OPTIONS < <(printf '%s\n' "$RAW" | column -t  -s "|" -o " | ")
-# Display options and wait for user response
-single_choice CHOICE OPTIONS "$TITLE"
-# Display user's choice
-DISK="${OPTIONS[$CHOICE]%% *}"
+choose_disk_linux DISK "$TITLE"
 confirm_or_exit \
   "Proceeding will erase all data on ${RED}${DISK}${BLUE}. Do you agree [y/N]?"
 success "Proceeding with ${DISK}."

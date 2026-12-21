@@ -436,6 +436,21 @@ choose_disk_macos() {
   printf -v "$output_var" '%s' "${options[$choice]%% *}"
 }
 
+# Choose a disk drive on Linux
+choose_disk_linux() {
+  local OUTPUT_VAR="${1:-}" TITLE="${2:-}" SUBTITLE="${3:-}"
+  local RAW CHOICE
+  local -a OPTIONS
+  # Raw output escapes spaces inside values as "\x20" and keeps empty
+  # columns, so fields can be split on single spaces. Empty transport -> "-".
+  RAW=$(lsblk -dnro NAME,SIZE,TRAN,MODEL | awk -F'[ ]' -v OFS='|' '{
+    gsub(/\\x20/, " ", $4); if ($3 == "") $3 = "-"
+    print "/dev/" $1, $3, $2, substr($4, 1, 20)}')
+  mapfile -t OPTIONS < <(printf '%s\n' "$RAW" | column -t -s "|" -o " | ")
+  single_choice CHOICE OPTIONS "$TITLE" "$SUBTITLE"
+  printf -v "$OUTPUT_VAR" '%s' "${OPTIONS[$CHOICE]%% *}"
+}
+
 # Unmount all partitions of a chosen disk drive
 unmount_disk_partitions() {
   local DISK=$1
@@ -759,13 +774,7 @@ if [[ "$SCRIPT_MODE" -le 1 ]]; then
   TITLE="\n<< DISK CONFIGURATION >>"
   SUBTITLE="Choose a target drive for the installation "
   SUBTITLE+="(entire block device, not a partition):"
-  # Obtain information about disk drives
-  RAW=$(lsblk -dno NAME,SIZE,TRAN,MODEL | awk -v OFS='|' '{
-    model = substr($0, index($0, $4),20); print "/dev/" $1, $3, $2, model}')
-  mapfile -t OPTIONS < <(printf '%s\n' "$RAW" | column -t  -s "|" -o " | ")
-  # Display options and wait for user response
-  single_choice RESULT OPTIONS "${TITLE}" "${SUBTITLE}"
-  DISK="${OPTIONS[$RESULT]%% *}"
+  choose_disk_linux DISK "${TITLE}" "${SUBTITLE}"
   echo "DISK=${DISK}" >> "${CACHE_FILE}"
 
   # Partition the target drive
@@ -1016,14 +1025,7 @@ if [[ "$SCRIPT_MODE" -le 3 ]]; then
     TITLE="\n<< SSH KEY LOCATION >>"
     SUBTITLE="Choose the installation USB drive "
     SUBTITLE+="(entire block device, not a partition):"
-    RAW=$(lsblk -dno NAME,SIZE,TRAN,MODEL |
-      awk -v OFS='|' '{
-        model = substr($0, index($0, $4),20)
-        print "/dev/" $1, $3, $2, model
-      }')
-    mapfile -t OPTIONS < <(printf '%s\n' "$RAW" | column -t -s "|" -o " | ")
-    single_choice RESULT OPTIONS "${TITLE}" "${SUBTITLE}"
-    USB_DISK="${OPTIONS[$RESULT]%% *}"
+    choose_disk_linux USB_DISK "${TITLE}" "${SUBTITLE}"
     echo "USB_DISK=${USB_DISK}" >> "${CACHE_FILE}"
 
     USB_PART="$(lsblk -nrpo NAME,PARTNUM "${USB_DISK}" | awk '$2 == "3" { print $1; exit }')"
