@@ -59,12 +59,18 @@ fi
 # Verify image signature
 title "Verifying image signature:"
 msg "Output below should contain \"Good signature from ...\" line:"
-gpg --keyserver-options auto-key-retrieve --verify "${PATH_SIG}" "${PATH_IMAGE}"
-msg "The above fingerprint should match this fingerprint:"
-msg "(obtained from https://archlinux.org/download/)"
+# Status fd 3 passes the signing key fingerprint in a parsable form
+FPR_GPG=$(gpg --keyserver-options auto-key-retrieve --status-fd 3 \
+  --verify "${PATH_SIG}" "${PATH_IMAGE}" 3>&1 >&2 | \
+  awk '/VALIDSIG/ { print $NF }')
+# Format as on the website: groups of four, double space in the middle
+FPR_GPG=$(printf '%s' "$FPR_GPG" | \
+  sed -E 's/.{4}/& /g; s/(([0-9A-F]{4} ){5})/\1 /; s/ +$//')
 PGP_KEY=$(curl --silent https://archlinux.org/download/ | \
   grep -o "title=\"PGP key search.*\"" | cut -d " " -f 5-14)
-echo "Primary key fingerprint: ${PGP_KEY::-1}"
+msg "Fingerprints should match (the second one is from the website):"
+msg "gpg:           ${FPR_GPG}"
+msg "archlinux.org: ${PGP_KEY::-1}"
 confirm_or_exit "Do you confirm that the GPG signature is correct [y/N]?"
 success "Signature confirmed."
 
