@@ -112,17 +112,27 @@ find_swap() {
   return 1
 }
 
-# Verify that a paused installation can be resumed
-validate_resume() {
-  local RC=0
-  load_cache
-  cryptsetup status lvm >/dev/null 2>&1 || { error "LUKS container is not open!"; RC=1; }
-  vgs main >/dev/null 2>&1 || { error "LVM group is not active"; RC=1; }
-  find_swap >/dev/null || { error "swap is not active: /dev/mapper/main-swap"; RC=1; }
-  mountpoint -q /mnt || { error "root filesystem is not mounted at /mnt"; RC=1; }
-  mountpoint -q /mnt/efi || { error "EFI is not mounted at /mnt/efi"; RC=1; }
-  [[ "$RC" -eq 0 ]] || exit 1
+# Restore LUKS container, LVM group, swap and mounts of a paused installation
+restore_mounts() {
   trap trap_error EXIT ERR INT TERM
+  # Open LUKS container, if closed
+  cryptsetup status lvm >/dev/null 2>&1 ||
+    retry_cmd cryptsetup open --type luks "${LVM}" lvm
+  # Activate LVM group (does nothing if already active)
+  vgchange -a y main >/dev/null
+  find_swap >/dev/null || swapon "${SWAP}"
+  mountpoint -q /mnt || mount "${ROOT}" /mnt
+  mountpoint -q /mnt/efi || mount "${EFI}" /mnt/efi
+}
+
+# Continue an interrupted installation: repeat the failed step and all
+# following steps, restoring the state of the drives first
+resume() {
+  load_cache
+  # Without a progress record, no step has been finished
+  SCRIPT_MODE=$((${LAST_DONE:--1} + 1))
+  msg "Continuing from: ${STEPS[SCRIPT_MODE]}"
+  if [[ "${SCRIPT_MODE}" -ge 2 ]]; then restore_mounts; fi
 }
 
 # Unmount volumes, close LVM group, close LUKS container
@@ -175,33 +185,35 @@ CACHE_FILE="/tmp/arch-install.cache"
 # a failure does not leave /mnt busy)
 USB_MNT="/tmp/arch-install-usbkey"
 
+# Names of installation steps (indices match SCRIPT_MODE)
+STEPS=("initial checks" "disk configuration" "package installation" \
+  "user configuration" "Unified Kernel Image configuration" \
+  "Secure Boot and UEFI configuration")
+
 # Prompt the user for installation mode
 TITLE="\n<< WELCOME TO ARCH LINUX INSTALLATION >>"
 SUBTITLE="You can either initiate the full installation, "
-SUBTITLE+="restart a previously unfinished installation from a certain step, "
+SUBTITLE+="continue an interrupted installation "
+SUBTITLE+="(repeats the failed step and all following steps), "
 SUBTITLE+="or view installation instructions."
 OPTIONS=("Begin full installation (default)" \
-  "Continue with disk configuration" \
-  "Continue with package installation" \
-  "Continue with user configuration" \
-  "Continue with Unified Kernel Image configuration" \
-  "Continue with Secure Boot and UEFI configuration" \
+  "Continue interrupted installation" \
   "Unmount drives after failed installation" \
   "Show instructions for establishing/testing Internet connection" \
   "Show instructions for resetting Secure Boot" \
   "Show instructions for configuring UEFI bootloader")
 single_choice RESULT OPTIONS "$TITLE" "$SUBTITLE"
-SCRIPT_MODE="${RESULT}"
 
-case "${SCRIPT_MODE}" in
-  # Validate that filesystems are mounted and cache exists
-  2|3|4|5) validate_resume ;;
+case "${RESULT}" in
+  0) SCRIPT_MODE=0 ;;
+  # Check progress of the interrupted installation, restore mounts
+  1) resume ;;
   # Unmount drives
-  6) unmount_drives ; exit ;;
+  2) unmount_drives ; exit ;;
   # Show instructions
-  7) title "<< INTERNET CONFIGURATION >>" ; help_internet ; exit ;;
-  8) title "<< SECURE BOOT RESET >>" ; help_secure_boot ; exit ;;
-  9) help_uefi ; exit ;;
+  3) title "<< INTERNET CONFIGURATION >>" ; help_internet ; exit ;;
+  4) title "<< SECURE BOOT RESET >>" ; help_secure_boot ; exit ;;
+  5) help_uefi ; exit ;;
 esac
 
 # -----------------------------------------------------------------------------
@@ -244,10 +256,10 @@ if [[ "$SCRIPT_MODE" -le 0 ]]; then
   # Prompt the user to choose a GPU driver
   if [[ "${SERVER_MODE}" -eq 0 ]]; then
     TITLE="Which GPU do you have?"
-    SUBTITLE="For an NVIDIA GPU, the script needs to install "
-    SUBTITLE+="additional drivers and enable additional kernel settings."
+    SUBTITLE="An NVIDIA GPU is configured as opt-in (PRIME offload): "
+    SUBTITLE+="the integrated GPU is used by default, NVIDIA - per application."
     OPTIONS=("Integrated Intel/AMD GPU only (default)" \
-      "Discrete NVIDIA GPU" "Discrete AMD GPU")
+      "Integrated GPU + discrete NVIDIA GPU (opt-in)" "Discrete AMD GPU")
     single_choice RESULT OPTIONS "$TITLE" "$SUBTITLE"
     GPU_MODE="${RESULT}"
   else
@@ -302,6 +314,7 @@ if [[ "$SCRIPT_MODE" -le 0 ]]; then
     MICROCODE=intel-ucode
   fi
   echo "MICROCODE=${MICROCODE}" >> "${CACHE_FILE}"
+  echo "LAST_DONE=0" >> "${CACHE_FILE}"
 
 fi
 
@@ -312,16 +325,22 @@ fi
 if [[ "$SCRIPT_MODE" -le 1 ]]; then
 
   # Choose the target drive
-  load_cache
   TITLE="\n<< DISK CONFIGURATION >>"
   SUBTITLE="Choose a target drive for the installation "
   SUBTITLE+="(entire block device, not a partition):"
-  choose_disk_linux DISK "${TITLE}" "${SUBTITLE}"
-  echo "DISK=${DISK}" >> "${CACHE_FILE}"
+  # Keep the drive that was already partitioned (dual-boot), if continuing
+  if [[ -z "${PARTITIONED:-}" ]]; then
+    choose_disk_linux DISK "${TITLE}" "${SUBTITLE}"
+    echo "DISK=${DISK}" >> "${CACHE_FILE}"
+  fi
 
   # Partition the target drive
-  if [[ "${DUAL_BOOT_MODE}" -eq 1 ]]; then
+  if [[ "${DUAL_BOOT_MODE}" -eq 1 && -z "${PARTITIONED:-}" ]]; then
+    # Partitions created by a previous attempt are re-created
+    mapfile -t OLD_PARTS < <(sgdisk -p "${DISK}" | awk \
+      'NF == 7 && ($7 == "LINEFI" || $7 == "LVM") { print $1 }')
     NPART=$(sgdisk -p "${DISK}" | grep -cE '^\s+[0-9]+' || true)
+    NPART=$((NPART - ${#OLD_PARTS[@]}))
     # Windows creates 4 partitions, including an EFI boot partition.
     # Arch Linux requires 2 partitions: an EFI partition and an LVM pool.
     # Second EFI partition is recommended to prevent Windows Update
@@ -333,10 +352,14 @@ if [[ "$SCRIPT_MODE" -le 1 ]]; then
     MSG_STR="Proceeding will add two partitions to ${RED}${DISK}${BLUE} "
     MSG_STR+="without touching Windows partitions. Do you agree"
     confirm "${MSG_STR}"
+    for NUM in "${OLD_PARTS[@]}"; do
+      sgdisk -d "${NUM}" "${DISK}" &>/dev/null
+    done
     sgdisk "${DISK}" \
       -n 5:0:+4096M -t 5:ef00 -c 5:LINEFI \
       -n 6:0:0 -t 6:8e00 -c 6:LVM &>/dev/null
-  else
+    echo "PARTITIONED=1" >> "${CACHE_FILE}"
+  elif [[ "${DUAL_BOOT_MODE}" -eq 0 ]]; then
     MSG_STR="Proceeding will erase all data on "
     MSG_STR+="${RED}${DISK}${BLUE}. Do you agree"
     confirm "${MSG_STR}"
@@ -376,7 +399,10 @@ if [[ "$SCRIPT_MODE" -le 1 ]]; then
   # Create LVM volumes, format and mount partitions
   highlight "\nCreating and mounting filesystems:"
   pvcreate "${MAP_LVM}" && vgcreate main "${MAP_LVM}"
-  lvcreate -L18G main -n swap
+  # Swap size: RAM (rounded up to GiB, MemTotal excludes reserved memory) + 2G
+  MEM_KB="$(awk '/^MemTotal/ { print $2 }' /proc/meminfo)"
+  SWAP_GB=$(((MEM_KB + 1048575) / 1048576 + 2))
+  lvcreate -L"${SWAP_GB}G" main -n swap
   lvcreate -l 100%FREE main -n root
   SWAP="/dev/mapper/main-swap"
   ROOT="/dev/mapper/main-root"
@@ -405,6 +431,7 @@ if [[ "$SCRIPT_MODE" -le 1 ]]; then
   echo "LVM_UUID=${LVM_UUID}" >> "${CACHE_FILE}"
   echo "SWAP_UUID=${SWAP_UUID}" >> "${CACHE_FILE}"
   echo "ROOT_UUID=${ROOT_UUID}" >> "${CACHE_FILE}"
+  echo "LAST_DONE=1" >> "${CACHE_FILE}"
   confirm "Do you want to proceed with the installation"
 
 fi
@@ -488,12 +515,13 @@ if [[ "$SCRIPT_MODE" -le 2 ]]; then
     PKGS+=(mesa vulkan-radeon)
   fi
   # NVIDIA dGPU drivers (if requested)
+  # nvidia-prime provides "prime-run", switcheroo-control - GNOME integration
   if [[ "${GPU_MODE}" -eq 1 ]]; then
-    PKGS+=(nvidia)
+    PKGS+=(nvidia-open nvidia-prime switcheroo-control)
   fi
   # AMD dGPU drivers (if requested)
   if [[ "${GPU_MODE}" -eq 2 ]]; then
-    PKGS+=(vulkan-radeon libva-mesa-driver mesa-vdpau)
+    PKGS+=(vulkan-radeon)
   fi
   # Server software (if requested)
   if [[ "${SERVER_MODE}" -eq 1 ]]; then
@@ -524,6 +552,7 @@ if [[ "$SCRIPT_MODE" -le 2 ]]; then
     systemctl enable nvidia-suspend.service --root=/mnt &>/dev/null
     systemctl enable nvidia-hibernate.service --root=/mnt &>/dev/null
     systemctl enable nvidia-resume.service --root=/mnt &>/dev/null
+    systemctl enable switcheroo-control.service --root=/mnt &>/dev/null
   fi
 
   # Mask unused services
@@ -533,6 +562,7 @@ if [[ "$SCRIPT_MODE" -le 2 ]]; then
     systemctl mask org.gnome.SettingsDaemon.Wacom.service --root=/mnt &>/dev/null
     systemctl mask org.gnome.SettingsDaemon.Smartcard.service --root=/mnt &>/dev/null
   fi
+  echo "LAST_DONE=2" >> "${CACHE_FILE}"
 
 fi
 
@@ -560,6 +590,10 @@ if [[ "$SCRIPT_MODE" -le 3 ]]; then
 
   # Set up the timezone
   arch-chroot /mnt ln -sf /usr/share/zoneinfo/Europe/Berlin /etc/localtime
+  # Windows keeps the hardware clock in local time, make Linux do the same
+  if [[ "${DUAL_BOOT_MODE}" -eq 1 ]]; then
+    echo -e "0.0 0 0.0\n0\nLOCAL" > /mnt/etc/adjtime
+  fi
 
   # Prepare initramfs SSH access for server installations
   if [[ "${SERVER_MODE}" -eq 1 ]]; then
@@ -667,8 +701,10 @@ if [[ "$SCRIPT_MODE" -le 3 ]]; then
   retry_cmd arch-chroot /mnt passwd
   ask RESPONSE "Choose a username for the admin user:" && ADMIN_USER="${RESPONSE}"
   ask RESPONSE "Choose a username for the normal user:" && STANDARD_USER="${RESPONSE}"
-  arch-chroot /mnt useradd -m -G wheel -s /bin/zsh "${ADMIN_USER}"
-  arch-chroot /mnt useradd -m -s /bin/zsh "${STANDARD_USER}"
+  arch-chroot /mnt id "${ADMIN_USER}" &>/dev/null ||
+    arch-chroot /mnt useradd -m -G wheel -s /bin/zsh "${ADMIN_USER}"
+  arch-chroot /mnt id "${STANDARD_USER}" &>/dev/null ||
+    arch-chroot /mnt useradd -m -s /bin/zsh "${STANDARD_USER}"
   title "Choose a password for ${ADMIN_USER}:"
   retry_cmd arch-chroot /mnt passwd "${ADMIN_USER}"
   title "Choose a password for ${STANDARD_USER}:"
@@ -698,7 +734,6 @@ if [[ "$SCRIPT_MODE" -le 3 ]]; then
   MSG_STR+="# Choose Wayland by default.\n"
   MSG_STR+="QT_QPA_PLATFORM=wayland;xcb\n"
   MSG_STR+="ELECTRON_OZONE_PLATFORM_HINT=auto"
-  [[ "${GPU_MODE}" -eq 1 ]] && MSG_STR+="\nGBM_BACKEND=nvidia-drm"
   echo -e "${MSG_STR}" > /mnt/etc/environment
 
   if [[ "${SERVER_MODE}" -eq 0 ]]; then
@@ -716,6 +751,9 @@ if [[ "$SCRIPT_MODE" -le 3 ]]; then
   sed -i "s,#write-cache,write-cache,g" /mnt/etc/apparmor/parser.conf
   # Enable firewall (default policy: deny incoming, allow outgoing).
   sed -i 's,^ENABLED=.*,ENABLED=yes,' /mnt/etc/ufw/ufw.conf
+  # IPv6 is disabled in the kernel, so the firewall must not manage it.
+  sed -i 's,^IPV6=.*,IPV6=no,' /mnt/etc/default/ufw
+  echo "LAST_DONE=3" >> "${CACHE_FILE}"
   confirm "Do you want to proceed with the installation"
 
 fi
@@ -765,12 +803,9 @@ if [[ "$SCRIPT_MODE" -le 4 ]]; then
     printf '\n%s\n' "${HOOKS_LINE}" >> /mnt/etc/mkinitcpio.conf
   fi
 
-  # Add mkinitcpio modules for NVIDIA driver
-  if [[ "${GPU_MODE}" -eq 1 ]]; then
-    MSG_STR="s,MODULES=(),MODULES=(nvidia "
-    MSG_STR+="nvidia_modeset nvidia_uvm nvidia_drm),g"
-    sed -i "${MSG_STR}" /mnt/etc/mkinitcpio.conf
-  else
+  # NVIDIA modules are not added to initramfs: the integrated GPU drives
+  # the display, NVIDIA is loaded after boot (opt-in)
+  if [[ "${GPU_MODE}" -ne 1 ]]; then
     # Prevent NVIDIA modules from being auto-loaded on non-NVIDIA systems
     MSG_STR="blacklist nvidia\n"
     MSG_STR+="blacklist nvidia_drm\n"
@@ -793,8 +828,17 @@ if [[ "$SCRIPT_MODE" -le 4 ]]; then
   if [[ "${GPU_MODE}" -eq 1 ]]; then
     CMDLINE+="nvidia_drm.modeset=1 nvidia_drm.fbdev=1 "
     MSG_STR="options nvidia NVreg_PreserveVideoMemoryAllocations=1 "
-    MSG_STR+="NVreg_TemporaryFilePath=/var/tmp"
+    MSG_STR+="NVreg_TemporaryFilePath=/var/tmp "
+    # Let the idle NVIDIA GPU power off (Turing and newer)
+    MSG_STR+="NVreg_DynamicPowerManagement=0x02"
     echo "${MSG_STR}" > /mnt/etc/modprobe.d/nvidia-power-management.conf
+    MSG_STR='ACTION=="bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", '
+    MSG_STR+='ATTR{class}=="0x03[02]000", TEST=="power/control", '
+    MSG_STR+='ATTR{power/control}="auto"\n'
+    MSG_STR+='ACTION=="unbind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", '
+    MSG_STR+='ATTR{class}=="0x03[02]000", TEST=="power/control", '
+    MSG_STR+='ATTR{power/control}="on"'
+    echo -e "${MSG_STR}" > /mnt/etc/udev/rules.d/80-nvidia-pm.rules
   fi
   # Kernel parameters: LUKS splash screen
   if [[ "${SERVER_MODE}" -eq 0 ]]; then
@@ -804,7 +848,9 @@ if [[ "$SCRIPT_MODE" -le 4 ]]; then
   CMDLINE+="audit=1 "
   # Kernel parameters: AppArmor
   CMDLINE+="lsm=landlock,lockdown,yama,integrity,apparmor,bpf "
-  CMDLINE+="apparmor=1 security=apparmor lockdown=integrity "
+  CMDLINE+="apparmor=1 security=apparmor "
+  # Kernel parameters: lockdown (blocks unsigned modules, incl. NVIDIA)
+  [[ "${GPU_MODE}" -ne 1 ]] && CMDLINE+="lockdown=integrity "
   # Kernel parameters: mitigations against CPU vulnerabilities
   CMDLINE+="mitigations=auto "
   # Kernel parameters: disable IPv6
@@ -823,6 +869,7 @@ if [[ "$SCRIPT_MODE" -le 4 ]]; then
   # Remove exposed initramfs files.
   rm /mnt/efi/initramfs-*.img &>/dev/null || true
   rm /mnt/boot/initramfs-*.img &>/dev/null || true
+  echo "LAST_DONE=4" >> "${CACHE_FILE}"
   confirm "Do you want to proceed with the installation"
 
 fi
@@ -841,11 +888,21 @@ if [[ "$SCRIPT_MODE" -le 5 ]]; then
   # In some cases, the following command is required before enrolling keys:
   # chattr -i /sys/firmware/efi/efivars/{KEK,db}* || true
   # Create Secure Boot keys
-  arch-chroot /mnt sbctl create-keys
+  if [[ -z "${KEYS_CREATED:-}" ]]; then
+    arch-chroot /mnt sbctl create-keys
+    echo "KEYS_CREATED=1" >> "${CACHE_FILE}"
+  fi
   # Enroll Secure Boot keys
-  # If default enrollment does not work - enroll using --microsoft flag
-  arch-chroot /mnt sbctl enroll-keys ||
-    arch-chroot /mnt sbctl enroll-keys --microsoft
+  # Windows requires Microsoft keys. Otherwise, use them only as a fallback
+  if [[ -z "${KEYS_ENROLLED:-}" ]]; then
+    if [[ "${DUAL_BOOT_MODE}" -eq 1 ]]; then
+      arch-chroot /mnt sbctl enroll-keys --microsoft
+    else
+      arch-chroot /mnt sbctl enroll-keys ||
+        arch-chroot /mnt sbctl enroll-keys --microsoft
+    fi
+    echo "KEYS_ENROLLED=1" >> "${CACHE_FILE}"
+  fi
   # Sign UKIs using Secure Boot keys
   arch-chroot /mnt sbctl sign --save /efi/EFI/Linux/arch-linux.efi
   arch-chroot /mnt sbctl sign --save /efi/EFI/Linux/arch-linux-fallback.efi
@@ -853,10 +910,14 @@ if [[ "$SCRIPT_MODE" -le 5 ]]; then
   # Create UEFI boot entries
   title "\nCreating UEFI boot entries:"
   if [[ "${DUAL_BOOT_MODE}" -eq 0 ]]; then PART_NUM=1; else PART_NUM=5; fi
-  efibootmgr --create --disk "${DISK}" --part "${PART_NUM}" \
-    --label "Arch Linux" --loader "EFI\\Linux\\arch-linux.efi"
-  efibootmgr --create --disk "${DISK}" --part "${PART_NUM}" \
-    --label "Arch Linux (fallback)" --loader "EFI\\Linux\\arch-linux-fallback.efi"
+  if [[ -z "${UEFI_ENTRIES:-}" ]]; then
+    efibootmgr --create --disk "${DISK}" --part "${PART_NUM}" \
+      --label "Arch Linux" --loader "EFI\\Linux\\arch-linux.efi"
+    efibootmgr --create --disk "${DISK}" --part "${PART_NUM}" \
+      --label "Arch Linux (fallback)" \
+      --loader "EFI\\Linux\\arch-linux-fallback.efi"
+    echo "UEFI_ENTRIES=1" >> "${CACHE_FILE}"
+  fi
   success "UEFI boot entries successfully created!"
   confirm "Finish the installation"
   # Finish the installation.
@@ -868,5 +929,7 @@ fi
 
 # Unmount partitions, close LUKS container
 unmount_drives
+# Installation is finished, nothing to continue
+rm -f "${CACHE_FILE}"
 
 # -----------------------------------------------------------------------------

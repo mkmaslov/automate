@@ -333,9 +333,9 @@ enforce_cmds() {
   done
 }
 
-# Retry command until it succeeds
+# Retry command until it succeeds (at most 5 attempts)
 retry_cmd () {
-  local interrupted=0
+  local interrupted=0 attempt=1
   trap 'interrupted=1' INT
   until "$@"; do
     local status=$?
@@ -343,6 +343,11 @@ retry_cmd () {
       trap - INT
       return 130
     fi
+    if [ "$attempt" -ge 5 ]; then
+      trap - INT
+      return "$status"
+    fi
+    attempt=$((attempt + 1))
     warning "command failed with status ${status}. Retrying..."
   done
   trap - INT
