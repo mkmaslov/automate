@@ -55,7 +55,10 @@ case "$(detect_os)" in
       shadow dbus slirp4netns kmod curl ca-certificates
     # Download helpers matching the installed Docker version
     VERSION="$(dockerd --version | awk '{ gsub(/,/, "", $3); print $3 }')"
-    URL_DOCKER="https://raw.githubusercontent.com/moby/moby/v${VERSION}/contrib"
+    # Release tags are "docker-v<version>" since Docker 29, "v<version>" before
+    if [[ "${VERSION%%.*}" -ge 29 ]]; then TAG="docker-v${VERSION}"
+    else TAG="v${VERSION}"; fi
+    URL_DOCKER="https://raw.githubusercontent.com/moby/moby/${TAG}/contrib"
     for SCRIPT in dockerd-rootless.sh dockerd-rootless-setuptool.sh; do
       download "$URL_DOCKER/$SCRIPT" "/usr/local/bin/$SCRIPT"
       chmod 0755 "/usr/local/bin/$SCRIPT"
