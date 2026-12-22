@@ -5,7 +5,7 @@ set -Eeuo pipefail
 # This script performs basic Arch Linux installation
 #
 # The installation includes:
-# - secure boot chain
+# - (optional) secure boot chain
 #   (UEFI Secure Boot -> Unified Kernel Image -> LUKS-encrypted root partition)
 # - robust desktop environment
 #   (Wayland compositor + GNOME with minimum packages)
@@ -87,7 +87,12 @@ help_uefi() {
   show_code "efibootmgr -b XXXX --delete-bootnum"
   msg "After finishing UEFI bootloader configuration, reboot into BIOS, via:"
   show_code "systemctl reboot --firmware-setup"
-  msg "In BIOS, enable Secure Boot and Boot Order Lock (if available).\n"
+  # Secure Boot is only mentioned if it was configured (or no choice is known)
+  if [[ "${SECURE_BOOT_MODE:-0}" -eq 0 ]]; then
+    msg "In BIOS, enable Secure Boot and Boot Order Lock (if available).\n"
+  else
+    msg "In BIOS, enable Boot Order Lock (if available).\n"
+  fi
 }
 
 # Load variables from the installation cache
@@ -267,6 +272,16 @@ if [[ "$SCRIPT_MODE" -le 0 ]]; then
   fi
   echo "GPU_MODE=${GPU_MODE}" >> "${CACHE_FILE}"
 
+  # Prompt the user to choose whether to use Secure Boot
+  TITLE="Secure Boot?"
+  SUBTITLE="Secure Boot signs the Unified Kernel Image with your own keys "
+  SUBTITLE+="and enrolls them in the firmware (requires Setup Mode).\n"
+  SUBTITLE+="Without it, the Unified Kernel Image is left unsigned."
+  OPTIONS=("Enable Secure Boot (default)" "Skip Secure Boot")
+  single_choice RESULT OPTIONS "$TITLE" "$SUBTITLE"
+  SECURE_BOOT_MODE="${RESULT}"
+  echo "SECURE_BOOT_MODE=${SECURE_BOOT_MODE}" >> "${CACHE_FILE}"
+
   # Clear CLI output
   title "<< PRE-INSTALLATION CHECKS >>\n"
 
@@ -284,12 +299,14 @@ if [[ "$SCRIPT_MODE" -le 0 ]]; then
     success "SUCCESS!"
   fi
 
-  # Check whether Secure Boot is disabled
-  MSG_STR="\nVerifying Secure Boot status. "
-  MSG_STR+="The output should contain: disabled (setup)."
-  highlight "${MSG_STR}"
-  bootctl status --no-pager 2>/dev/null | grep --color "Secure Boot" || true
-  confirm "Did you reset and disable Secure Boot" help_secure_boot
+  # Check whether Secure Boot is disabled (needed for key enrollment)
+  if [[ "${SECURE_BOOT_MODE}" -eq 0 ]]; then
+    MSG_STR="\nVerifying Secure Boot status. "
+    MSG_STR+="The output should contain: disabled (setup)."
+    highlight "${MSG_STR}"
+    bootctl status --no-pager 2>/dev/null | grep --color "Secure Boot" || true
+    confirm "Did you reset and disable Secure Boot" help_secure_boot
+  fi
 
   # Test Internet connection
   status "\nTesting Internet connection (takes few seconds): "
@@ -474,7 +491,8 @@ if [[ "$SCRIPT_MODE" -le 2 ]]; then
   PKGS+=(linux-firmware-mellanox linux-firmware-nfp)
   PKGS+=(sof-firmware alsa-firmware "${MICROCODE}")
   # UEFI and Secure Boot tools
-  PKGS+=(efibootmgr sbctl fwupd)
+  PKGS+=(efibootmgr fwupd)
+  [[ "${SECURE_BOOT_MODE}" -eq 0 ]] && PKGS+=(sbctl)
   # Logical volumes support
   PKGS+=(lvm2)
   # Documentation
@@ -883,30 +901,32 @@ if [[ "$SCRIPT_MODE" -le 5 ]]; then
   title "\n<< SECURE BOOT AND UEFI CONFIGURATION >>\n"
 
   # Configure Secure Boot
-  highlight "Configuring Secure Boot:"
-  highlight "This operation may display some errors, ignore them unless the script fails."
-  # In some cases, the following command is required before enrolling keys:
-  # chattr -i /sys/firmware/efi/efivars/{KEK,db}* || true
-  # Create Secure Boot keys
-  if [[ -z "${KEYS_CREATED:-}" ]]; then
-    arch-chroot /mnt sbctl create-keys
-    echo "KEYS_CREATED=1" >> "${CACHE_FILE}"
-  fi
-  # Enroll Secure Boot keys
-  # Windows requires Microsoft keys. Otherwise, use them only as a fallback
-  if [[ -z "${KEYS_ENROLLED:-}" ]]; then
-    if [[ "${DUAL_BOOT_MODE}" -eq 1 ]]; then
-      arch-chroot /mnt sbctl enroll-keys --microsoft
-    else
-      arch-chroot /mnt sbctl enroll-keys ||
-        arch-chroot /mnt sbctl enroll-keys --microsoft
+  if [[ "${SECURE_BOOT_MODE}" -eq 0 ]]; then
+    highlight "Configuring Secure Boot:"
+    highlight "This operation may display some errors, ignore them unless the script fails."
+    # In some cases, the following command is required before enrolling keys:
+    # chattr -i /sys/firmware/efi/efivars/{KEK,db}* || true
+    # Create Secure Boot keys
+    if [[ -z "${KEYS_CREATED:-}" ]]; then
+      arch-chroot /mnt sbctl create-keys
+      echo "KEYS_CREATED=1" >> "${CACHE_FILE}"
     fi
-    echo "KEYS_ENROLLED=1" >> "${CACHE_FILE}"
+    # Enroll Secure Boot keys
+    # Windows requires Microsoft keys. Otherwise, use them only as a fallback
+    if [[ -z "${KEYS_ENROLLED:-}" ]]; then
+      if [[ "${DUAL_BOOT_MODE}" -eq 1 ]]; then
+        arch-chroot /mnt sbctl enroll-keys --microsoft
+      else
+        arch-chroot /mnt sbctl enroll-keys ||
+          arch-chroot /mnt sbctl enroll-keys --microsoft
+      fi
+      echo "KEYS_ENROLLED=1" >> "${CACHE_FILE}"
+    fi
+    # Sign UKIs using Secure Boot keys
+    arch-chroot /mnt sbctl sign --save /efi/EFI/Linux/arch-linux.efi
+    arch-chroot /mnt sbctl sign --save /efi/EFI/Linux/arch-linux-fallback.efi
+    confirm "Do you want to proceed with the installation"
   fi
-  # Sign UKIs using Secure Boot keys
-  arch-chroot /mnt sbctl sign --save /efi/EFI/Linux/arch-linux.efi
-  arch-chroot /mnt sbctl sign --save /efi/EFI/Linux/arch-linux-fallback.efi
-  confirm "Do you want to proceed with the installation"
   # Create UEFI boot entries
   title "\nCreating UEFI boot entries:"
   if [[ "${DUAL_BOOT_MODE}" -eq 0 ]]; then PART_NUM=1; else PART_NUM=5; fi

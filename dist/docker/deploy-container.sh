@@ -204,6 +204,119 @@ single_choice() {
   printf -v "$OUTPUT_VAR" '%s' "$SELECTED"
 }
 
+# Prompt user to check any number of options in a list
+# Arguments: OUTPUT_VAR OPTIONS_VAR [DEFAULTS_VAR] [TITLE] [SUBTITLE]
+# DEFAULTS_VAR is an optional array of "true"/"false" initial states
+# OUTPUT_VAR receives an array of "true"/"false", one per option
+# Adapted from: https://unix.stackexchange.com/a/673436
+multi_choice() {
+  # Validate that the terminal is interactive
+  if ! [[ -t 0 && -t 1 ]]; then
+    error "${FUNCNAME[0]} requires an interactive terminal"
+    return 1
+  fi
+
+  # Parse arguments
+  local OUTPUT_VAR="$1"
+  local OPTIONS_VAR="$2"
+  local DEFAULTS_VAR="${3:-}"
+  local TITLE="${4:-}"
+  local SUBTITLE="${5:-}"
+  local -a OPTIONS_LIST DEFAULTS_LIST CHECKED=()
+  eval "OPTIONS_LIST=(\"\${${OPTIONS_VAR}[@]}\")"
+  [[ -z "${DEFAULTS_VAR}" ]] ||
+    eval "DEFAULTS_LIST=(\"\${${DEFAULTS_VAR}[@]}\")"
+  local COUNT="${#OPTIONS_LIST[@]}"
+  if ((COUNT == 0)); then
+    error "${FUNCNAME[0]} requires non-empty argument: OPTIONS"
+    return 1
+  fi
+
+  # Print out title, subtitle and instructions
+  [[ -n "${TITLE}" ]] && title "$TITLE\n"
+  [[ -n "${SUBTITLE}" ]] && highlight "$SUBTITLE\n"
+  printf '%s\n' "[ Navigate (Up/Down) | Toggle (Space) | Confirm (Enter) ]"
+
+  # Print the upper table border
+  local MAX_LEN HR IDX
+  MAX_LEN=$(printf '%s\n' "${OPTIONS_LIST[@]}" |
+    awk '{ if (length > max) max = length } END { print max }')
+  printf -v HR '%*s'  "$((MAX_LEN+7))" '' && HR=${HR// /—}
+  printf '%s\n' "$HR"
+
+  # Helper functions for terminal print control
+  local ESC=$'\033'
+  cursor_blink_on()  { printf "$ESC[?25h"; }
+  cursor_blink_off() { printf "$ESC[?25l"; }
+  cursor_to()        { printf "$ESC[$1;${2:-1}H"; }
+  get_cursor_row()   { IFS=';' read -sdR -p $'\E[6n' ROW COL; echo ${ROW#*[}; }
+
+  # Populate the selection from defaults, print empty lines for the options
+  for ((IDX=0; IDX<COUNT; IDX++)); do
+    [[ "${DEFAULTS_LIST[IDX]:-}" == true ]] &&
+      CHECKED+=(true) || CHECKED+=(false)
+    printf '\n'
+  done
+  # Print the lower table border
+  printf '%s\n' "$HR"
+
+  # Determine current screen position for overwriting the options
+  local LAST_ROW=$(get_cursor_row)
+  local START_ROW=$((LAST_ROW - 1 - COUNT))
+
+  # Print options by overwriting lines, highlight the option number $1
+  print_checklist() {
+    local IDX MARK
+    for ((IDX=0; IDX<COUNT; IDX++)); do
+      MARK="[ ]"
+      [[ "${CHECKED[IDX]}" == true ]] && MARK="[+]"
+      cursor_to "$((START_ROW + IDX))"
+      if ((IDX == $1)); then
+        printf '%s  %s[7m %s %s[27m' "$MARK" "$ESC" "${OPTIONS_LIST[IDX]}" "$ESC"
+      else
+        printf '%s   %s ' "$MARK" "${OPTIONS_LIST[IDX]}"
+      fi
+    done
+  }
+
+  # Restore the cursor upon interruption, restore previous traps afterwards
+  local OLD_TRAPS
+  OLD_TRAPS="$(trap -p INT TERM)"
+  trap 'cursor_blink_on; printf "\n"; exit 130' INT TERM
+  cursor_blink_off
+
+  # Main loop: wait for user response
+  local ACTIVE=0 KEY REST
+  while true; do
+    print_checklist "$ACTIVE"
+    # User key control (arrow keys are escape sequences of three characters)
+    KEY="" REST=""
+    IFS= read -rsn1 KEY
+    if [[ "$KEY" == "$ESC" ]]; then
+      IFS= read -rsn2 -t 1 REST || true
+      KEY+="$REST"
+    fi
+    case "$KEY" in
+      "")           print_checklist -1; break ;;
+      " ")          if [[ "${CHECKED[ACTIVE]}" == true ]]; then
+                      CHECKED[ACTIVE]=false
+                    else
+                      CHECKED[ACTIVE]=true
+                    fi ;;
+      k|"$ESC[A")   ACTIVE=$(((ACTIVE + COUNT - 1) % COUNT)) ;;
+      j|"$ESC[B")   ACTIVE=$(((ACTIVE + 1) % COUNT)) ;;
+    esac
+  done
+
+  # Return cursor position back to normal
+  cursor_to "$LAST_ROW"
+  cursor_blink_on
+  trap - INT TERM
+  eval "${OLD_TRAPS}"
+  # Return the selection
+  eval "${OUTPUT_VAR}=(\"\${CHECKED[@]}\")"
+}
+
 #------------------------------------------------------------------------------
 # Data loaders
 #------------------------------------------------------------------------------

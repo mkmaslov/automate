@@ -5,7 +5,7 @@ set -Eeuo pipefail
 # This script performs basic Arch Linux installation
 #
 # The installation includes:
-# - secure boot chain
+# - (optional) secure boot chain
 #   (UEFI Secure Boot -> Unified Kernel Image -> LUKS-encrypted root partition)
 # - robust desktop environment
 #   (Wayland compositor + GNOME with minimum packages)
@@ -211,6 +211,119 @@ single_choice() {
   # Return user's choice
   #OUTPUT="$SELECTED"
   printf -v "$OUTPUT_VAR" '%s' "$SELECTED"
+}
+
+# Prompt user to check any number of options in a list
+# Arguments: OUTPUT_VAR OPTIONS_VAR [DEFAULTS_VAR] [TITLE] [SUBTITLE]
+# DEFAULTS_VAR is an optional array of "true"/"false" initial states
+# OUTPUT_VAR receives an array of "true"/"false", one per option
+# Adapted from: https://unix.stackexchange.com/a/673436
+multi_choice() {
+  # Validate that the terminal is interactive
+  if ! [[ -t 0 && -t 1 ]]; then
+    error "${FUNCNAME[0]} requires an interactive terminal"
+    return 1
+  fi
+
+  # Parse arguments
+  local OUTPUT_VAR="$1"
+  local OPTIONS_VAR="$2"
+  local DEFAULTS_VAR="${3:-}"
+  local TITLE="${4:-}"
+  local SUBTITLE="${5:-}"
+  local -a OPTIONS_LIST DEFAULTS_LIST CHECKED=()
+  eval "OPTIONS_LIST=(\"\${${OPTIONS_VAR}[@]}\")"
+  [[ -z "${DEFAULTS_VAR}" ]] ||
+    eval "DEFAULTS_LIST=(\"\${${DEFAULTS_VAR}[@]}\")"
+  local COUNT="${#OPTIONS_LIST[@]}"
+  if ((COUNT == 0)); then
+    error "${FUNCNAME[0]} requires non-empty argument: OPTIONS"
+    return 1
+  fi
+
+  # Print out title, subtitle and instructions
+  [[ -n "${TITLE}" ]] && title "$TITLE\n"
+  [[ -n "${SUBTITLE}" ]] && highlight "$SUBTITLE\n"
+  printf '%s\n' "[ Navigate (Up/Down) | Toggle (Space) | Confirm (Enter) ]"
+
+  # Print the upper table border
+  local MAX_LEN HR IDX
+  MAX_LEN=$(printf '%s\n' "${OPTIONS_LIST[@]}" |
+    awk '{ if (length > max) max = length } END { print max }')
+  printf -v HR '%*s'  "$((MAX_LEN+7))" '' && HR=${HR// /—}
+  printf '%s\n' "$HR"
+
+  # Helper functions for terminal print control
+  local ESC=$'\033'
+  cursor_blink_on()  { printf "$ESC[?25h"; }
+  cursor_blink_off() { printf "$ESC[?25l"; }
+  cursor_to()        { printf "$ESC[$1;${2:-1}H"; }
+  get_cursor_row()   { IFS=';' read -sdR -p $'\E[6n' ROW COL; echo ${ROW#*[}; }
+
+  # Populate the selection from defaults, print empty lines for the options
+  for ((IDX=0; IDX<COUNT; IDX++)); do
+    [[ "${DEFAULTS_LIST[IDX]:-}" == true ]] &&
+      CHECKED+=(true) || CHECKED+=(false)
+    printf '\n'
+  done
+  # Print the lower table border
+  printf '%s\n' "$HR"
+
+  # Determine current screen position for overwriting the options
+  local LAST_ROW=$(get_cursor_row)
+  local START_ROW=$((LAST_ROW - 1 - COUNT))
+
+  # Print options by overwriting lines, highlight the option number $1
+  print_checklist() {
+    local IDX MARK
+    for ((IDX=0; IDX<COUNT; IDX++)); do
+      MARK="[ ]"
+      [[ "${CHECKED[IDX]}" == true ]] && MARK="[+]"
+      cursor_to "$((START_ROW + IDX))"
+      if ((IDX == $1)); then
+        printf '%s  %s[7m %s %s[27m' "$MARK" "$ESC" "${OPTIONS_LIST[IDX]}" "$ESC"
+      else
+        printf '%s   %s ' "$MARK" "${OPTIONS_LIST[IDX]}"
+      fi
+    done
+  }
+
+  # Restore the cursor upon interruption, restore previous traps afterwards
+  local OLD_TRAPS
+  OLD_TRAPS="$(trap -p INT TERM)"
+  trap 'cursor_blink_on; printf "\n"; exit 130' INT TERM
+  cursor_blink_off
+
+  # Main loop: wait for user response
+  local ACTIVE=0 KEY REST
+  while true; do
+    print_checklist "$ACTIVE"
+    # User key control (arrow keys are escape sequences of three characters)
+    KEY="" REST=""
+    IFS= read -rsn1 KEY
+    if [[ "$KEY" == "$ESC" ]]; then
+      IFS= read -rsn2 -t 1 REST || true
+      KEY+="$REST"
+    fi
+    case "$KEY" in
+      "")           print_checklist -1; break ;;
+      " ")          if [[ "${CHECKED[ACTIVE]}" == true ]]; then
+                      CHECKED[ACTIVE]=false
+                    else
+                      CHECKED[ACTIVE]=true
+                    fi ;;
+      k|"$ESC[A")   ACTIVE=$(((ACTIVE + COUNT - 1) % COUNT)) ;;
+      j|"$ESC[B")   ACTIVE=$(((ACTIVE + 1) % COUNT)) ;;
+    esac
+  done
+
+  # Return cursor position back to normal
+  cursor_to "$LAST_ROW"
+  cursor_blink_on
+  trap - INT TERM
+  eval "${OLD_TRAPS}"
+  # Return the selection
+  eval "${OUTPUT_VAR}=(\"\${CHECKED[@]}\")"
 }
 
 #------------------------------------------------------------------------------
@@ -550,7 +663,12 @@ help_uefi() {
   show_code "efibootmgr -b XXXX --delete-bootnum"
   msg "After finishing UEFI bootloader configuration, reboot into BIOS, via:"
   show_code "systemctl reboot --firmware-setup"
-  msg "In BIOS, enable Secure Boot and Boot Order Lock (if available).\n"
+  # Secure Boot is only mentioned if it was configured (or no choice is known)
+  if [[ "${SECURE_BOOT_MODE:-0}" -eq 0 ]]; then
+    msg "In BIOS, enable Secure Boot and Boot Order Lock (if available).\n"
+  else
+    msg "In BIOS, enable Boot Order Lock (if available).\n"
+  fi
 }
 
 # Load variables from the installation cache
@@ -730,6 +848,16 @@ if [[ "$SCRIPT_MODE" -le 0 ]]; then
   fi
   echo "GPU_MODE=${GPU_MODE}" >> "${CACHE_FILE}"
 
+  # Prompt the user to choose whether to use Secure Boot
+  TITLE="Secure Boot?"
+  SUBTITLE="Secure Boot signs the Unified Kernel Image with your own keys "
+  SUBTITLE+="and enrolls them in the firmware (requires Setup Mode).\n"
+  SUBTITLE+="Without it, the Unified Kernel Image is left unsigned."
+  OPTIONS=("Enable Secure Boot (default)" "Skip Secure Boot")
+  single_choice RESULT OPTIONS "$TITLE" "$SUBTITLE"
+  SECURE_BOOT_MODE="${RESULT}"
+  echo "SECURE_BOOT_MODE=${SECURE_BOOT_MODE}" >> "${CACHE_FILE}"
+
   # Clear CLI output
   title "<< PRE-INSTALLATION CHECKS >>\n"
 
@@ -747,12 +875,14 @@ if [[ "$SCRIPT_MODE" -le 0 ]]; then
     success "SUCCESS!"
   fi
 
-  # Check whether Secure Boot is disabled
-  MSG_STR="\nVerifying Secure Boot status. "
-  MSG_STR+="The output should contain: disabled (setup)."
-  highlight "${MSG_STR}"
-  bootctl status --no-pager 2>/dev/null | grep --color "Secure Boot" || true
-  confirm "Did you reset and disable Secure Boot" help_secure_boot
+  # Check whether Secure Boot is disabled (needed for key enrollment)
+  if [[ "${SECURE_BOOT_MODE}" -eq 0 ]]; then
+    MSG_STR="\nVerifying Secure Boot status. "
+    MSG_STR+="The output should contain: disabled (setup)."
+    highlight "${MSG_STR}"
+    bootctl status --no-pager 2>/dev/null | grep --color "Secure Boot" || true
+    confirm "Did you reset and disable Secure Boot" help_secure_boot
+  fi
 
   # Test Internet connection
   status "\nTesting Internet connection (takes few seconds): "
@@ -937,7 +1067,8 @@ if [[ "$SCRIPT_MODE" -le 2 ]]; then
   PKGS+=(linux-firmware-mellanox linux-firmware-nfp)
   PKGS+=(sof-firmware alsa-firmware "${MICROCODE}")
   # UEFI and Secure Boot tools
-  PKGS+=(efibootmgr sbctl fwupd)
+  PKGS+=(efibootmgr fwupd)
+  [[ "${SECURE_BOOT_MODE}" -eq 0 ]] && PKGS+=(sbctl)
   # Logical volumes support
   PKGS+=(lvm2)
   # Documentation
@@ -1346,30 +1477,32 @@ if [[ "$SCRIPT_MODE" -le 5 ]]; then
   title "\n<< SECURE BOOT AND UEFI CONFIGURATION >>\n"
 
   # Configure Secure Boot
-  highlight "Configuring Secure Boot:"
-  highlight "This operation may display some errors, ignore them unless the script fails."
-  # In some cases, the following command is required before enrolling keys:
-  # chattr -i /sys/firmware/efi/efivars/{KEK,db}* || true
-  # Create Secure Boot keys
-  if [[ -z "${KEYS_CREATED:-}" ]]; then
-    arch-chroot /mnt sbctl create-keys
-    echo "KEYS_CREATED=1" >> "${CACHE_FILE}"
-  fi
-  # Enroll Secure Boot keys
-  # Windows requires Microsoft keys. Otherwise, use them only as a fallback
-  if [[ -z "${KEYS_ENROLLED:-}" ]]; then
-    if [[ "${DUAL_BOOT_MODE}" -eq 1 ]]; then
-      arch-chroot /mnt sbctl enroll-keys --microsoft
-    else
-      arch-chroot /mnt sbctl enroll-keys ||
-        arch-chroot /mnt sbctl enroll-keys --microsoft
+  if [[ "${SECURE_BOOT_MODE}" -eq 0 ]]; then
+    highlight "Configuring Secure Boot:"
+    highlight "This operation may display some errors, ignore them unless the script fails."
+    # In some cases, the following command is required before enrolling keys:
+    # chattr -i /sys/firmware/efi/efivars/{KEK,db}* || true
+    # Create Secure Boot keys
+    if [[ -z "${KEYS_CREATED:-}" ]]; then
+      arch-chroot /mnt sbctl create-keys
+      echo "KEYS_CREATED=1" >> "${CACHE_FILE}"
     fi
-    echo "KEYS_ENROLLED=1" >> "${CACHE_FILE}"
+    # Enroll Secure Boot keys
+    # Windows requires Microsoft keys. Otherwise, use them only as a fallback
+    if [[ -z "${KEYS_ENROLLED:-}" ]]; then
+      if [[ "${DUAL_BOOT_MODE}" -eq 1 ]]; then
+        arch-chroot /mnt sbctl enroll-keys --microsoft
+      else
+        arch-chroot /mnt sbctl enroll-keys ||
+          arch-chroot /mnt sbctl enroll-keys --microsoft
+      fi
+      echo "KEYS_ENROLLED=1" >> "${CACHE_FILE}"
+    fi
+    # Sign UKIs using Secure Boot keys
+    arch-chroot /mnt sbctl sign --save /efi/EFI/Linux/arch-linux.efi
+    arch-chroot /mnt sbctl sign --save /efi/EFI/Linux/arch-linux-fallback.efi
+    confirm "Do you want to proceed with the installation"
   fi
-  # Sign UKIs using Secure Boot keys
-  arch-chroot /mnt sbctl sign --save /efi/EFI/Linux/arch-linux.efi
-  arch-chroot /mnt sbctl sign --save /efi/EFI/Linux/arch-linux-fallback.efi
-  confirm "Do you want to proceed with the installation"
   # Create UEFI boot entries
   title "\nCreating UEFI boot entries:"
   if [[ "${DUAL_BOOT_MODE}" -eq 0 ]]; then PART_NUM=1; else PART_NUM=5; fi

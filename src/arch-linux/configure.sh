@@ -9,8 +9,9 @@ set -Eeuo pipefail
 # - full GNOME configuration
 # - useful applications
 # --  configures nvim text editor
-# --  sets up an isolated python environment with Jupyter Notebook 
+# --  sets up an isolated python environment with Jupyter Notebook
 # --  performs minimal TexLive installation
+# --  optionally installs a virtualization stack
 # -----------------------------------------------------------------------------
 
 
@@ -40,12 +41,20 @@ trap 'exit 143' TERM
 cd "${TEMP_DIR}"
 
 # -----------------------------------------------------------------------------
+# Choose optional software.
+# -----------------------------------------------------------------------------
+
+OPTIONS=("Seafile client" "LaTeX and Inkscape" "ClamAV antivirus")
+OPTIONS+=("Virtualization (QEMU/KVM, libvirt)")
+multi_choice SELECTED OPTIONS "" "Select optional software to install:"
+
+# -----------------------------------------------------------------------------
 # Install software
 # -----------------------------------------------------------------------------
 
 msg "Installing software ..."
 highlight "You may be prompted for a sudo password. (required to use pacman)"
-sudo pacman -Syu
+sudo pacman -Syu --noconfirm
 PKGS=()
 # File system management tools.
 PKGS+=(exfatprogs dosfstools)
@@ -57,9 +66,6 @@ PKGS+=(hunspell hunspell-en_us hunspell-de)
 PKGS+=(xorg-xeyes qt5-wayland qt6-wayland)
 # Text editing.
 PKGS+=(cmark-gfm)
-# Virtualization software.
-PKGS+=(qemu-base libvirt virt-manager dnsmasq)
-PKGS+=(dmidecode qemu-hw-display-qxl)
 sudo pacman -S --needed --noconfirm "${PKGS[@]}"
 success "Successfully installed software!"
 
@@ -75,13 +81,11 @@ bash "${TEMP_DIR}/install-yay.sh"
 # -----------------------------------------------------------------------------
 
 msg "Installing software from AUR ..."
-yay -S --answerclean All --answerdiff None --removemake \
+yay -S --needed --answerclean All --answerdiff None --removemake \
   vscodium-bin openfortivpn-git ttf-ms-fonts
-ask RESPONSE "Do you want to install Seafile [y/N]?"
-if [[ ${RESPONSE} =~ ^(yes|y|Y|YES|Yes)$ ]]; then
-  yay -S --answerclean None --answerdiff None --removemake seafile-client
-else
-  error "Skipping..."
+if [[ "${SELECTED[0]}" == true ]]; then
+  yay -S --needed --answerclean None --answerdiff None --removemake \
+    seafile-client
 fi
 success "Successfully installed software from AUR!"
 
@@ -136,17 +140,14 @@ bash "${TEMP_DIR}/install-python-scientific.sh"
 # Install TeX Live and Inkscape.
 # -----------------------------------------------------------------------------
 
-ask RESPONSE "Do you want to install LaTeX [y/N]?"
-if [[ ${RESPONSE} =~ ^(yes|y|Y|YES|Yes)$ ]]; then
+if [[ "${SELECTED[1]}" == true ]]; then
   download "${URL_REPO}/dist/linux/install-tex.sh" "${TEMP_DIR}/install-tex.sh"
   bash "${TEMP_DIR}/install-tex.sh"
   # Inkscape requires pdflatex, which is not yet in PATH of this shell
-  export PATH="${HOME}/.texlive/bin/x86_64-linux:${PATH}"
+  export PATH="$(echo "${HOME}"/.texlive/bin/*):${PATH}"
   download "${URL_REPO}/dist/arch-linux/install-inkscape.sh" \
     "${TEMP_DIR}/install-inkscape.sh"
   bash "${TEMP_DIR}/install-inkscape.sh"
-else
-  error "Skipping..."
 fi
 
 # -----------------------------------------------------------------------------
@@ -160,12 +161,10 @@ bash "${TEMP_DIR}/install-julia.sh"
 # Install ClamAV.
 # -----------------------------------------------------------------------------
 
-ask RESPONSE "Do you want to install ClamAV antivirus [y/N]?"
-if [[ ${RESPONSE} =~ ^(yes|y|Y|YES|Yes)$ ]]; then
-  download "${URL_REPO}/dist/arch-linux/install-clamav.sh" "${TEMP_DIR}/install-clamav.sh"
+if [[ "${SELECTED[2]}" == true ]]; then
+  download "${URL_REPO}/dist/arch-linux/install-clamav.sh" \
+    "${TEMP_DIR}/install-clamav.sh"
   bash "${TEMP_DIR}/install-clamav.sh"
-else
-  error "Skipping..."
 fi
 
 # -----------------------------------------------------------------------------
@@ -183,6 +182,16 @@ download "${URL_REPO}/dist/linux/install-docker.sh" "${TEMP_DIR}/install-docker.
 sudo bash "${TEMP_DIR}/install-docker.sh" -n "$(id -un)"
 
 # -----------------------------------------------------------------------------
+# Install virtualization stack.
+# -----------------------------------------------------------------------------
+
+if [[ "${SELECTED[3]}" == true ]]; then
+  download "${URL_REPO}/dist/arch-linux/install-virtualization.sh" \
+    "${TEMP_DIR}/install-virtualization.sh"
+  bash "${TEMP_DIR}/install-virtualization.sh"
+fi
+
+# -----------------------------------------------------------------------------
 # Configure VS Codium.
 # -----------------------------------------------------------------------------
 
@@ -193,16 +202,15 @@ download "${URL_REPO}/lib/vscodium/settings.json" \
   "${HOME}/.config/VSCodium/User/settings.json"
 download "${URL_REPO}/lib/vscodium/keybindings.json" \
   "${HOME}/.config/VSCodium/User/keybindings.json"
-codium --install-extension james-yu.latex-workshop
-codium --install-extension ms-python.python
-codium --install-extension ms-python.debugpy
-codium --install-extension ms-toolsai.jupyter
-codium --install-extension ms-toolsai.jupyter-keymap
-codium --install-extension ms-toolsai.vscode-jupyter-cell-tags
-codium --install-extension ms-toolsai.jupyter-renderers
-codium --install-extension jeanp413.open-remote-ssh
-codium --install-extension streetsidesoftware.code-spell-checker
-codium --install-extension streetsidesoftware.code-spell-checker-german
+EXTENSIONS=(james-yu.latex-workshop ms-python.python ms-python.debugpy)
+EXTENSIONS+=(ms-toolsai.jupyter ms-toolsai.jupyter-keymap)
+EXTENSIONS+=(ms-toolsai.vscode-jupyter-cell-tags ms-toolsai.jupyter-renderers)
+EXTENSIONS+=(jeanp413.open-remote-ssh)
+EXTENSIONS+=(streetsidesoftware.code-spell-checker)
+EXTENSIONS+=(streetsidesoftware.code-spell-checker-german)
+for EXTENSION in "${EXTENSIONS[@]}"; do
+  codium --install-extension "${EXTENSION}"
+done
 success "Successfully configured VS Codium!"
 
 # -----------------------------------------------------------------------------
@@ -214,13 +222,8 @@ msg "Finishing touches ..."
 # Enable services.
 systemctl enable --user pipewire-pulse
 
-msg "Setting up libvirt..."
-msg "You may be prompted for a sudo password."
-sudo systemctl enable libvirtd.service
-
 # Enable SSH agent to store passwords during a GNOME session.
 systemctl enable --user --now gcr-ssh-agent.socket
-systemctl start --user gcr-ssh-agent.socket
 
 # Change lockout settings in PAM
 sudo sed -i \
@@ -232,11 +235,12 @@ sudo sed -i \
 # Add Seafile to autostart, if installed.
 SEAFILE_DESKTOP="/usr/share/applications/com.seafile.seafile-applet.desktop"
 if [[ -f "${SEAFILE_DESKTOP}" ]]; then
+  mkdir -p "${HOME}/.config/autostart"
   cp "${SEAFILE_DESKTOP}" "${HOME}/.config/autostart/"
 fi
 
 # Set Firefox as default browser.
-xdg-settings set default-web-browser firefox.desktop
+xdg-settings set default-web-browser org.mozilla.firefox.desktop
 
 # Configure git to use keyring.
 git config --global credential.helper libsecret
