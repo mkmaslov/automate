@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=VSCodium - Remote
+Comment=Code Editing. Redefined.
+GenericName=Text Editor
+Exec=/bin/bash -c 'n=$(zenity --entry --title="VSCodium - Remote" --text="Hostname of the remote node:") && [ -n "$n" ] || exit 0; exec env ELECTRON_OZONE_PLATFORM_HINT=wayland /usr/bin/codium --remote "ssh-remote+$n" "$@"' -- %F
+Terminal=false
+Icon=vscodium
+Type=Application
+StartupNotify=false
+StartupWMClass=codium
+Categories=Utility;Development;IDE;
+MimeType=text/plain;inode/directory;
+Keywords=vscode;

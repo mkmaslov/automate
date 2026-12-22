@@ -3,6 +3,7 @@ set -euo pipefail
 
 #------------------------------------------------------------------------------
 # Install the virtualization stack (QEMU/KVM, libvirt, virt-manager).
+# Usage: -n USERNAME (the user who will manage virtual machines)
 # It supports:
 # - CLI Linux guests
 # - Windows GUI guests (UEFI, TPM 2.0, SPICE, VirtIO drivers)
@@ -598,6 +599,17 @@ get_next_free_partition_number() {
 # MAIN SCRIPT
 #══════════════════════════════════════════════════════════════════════════════
 
+# Parse CLI arguments.
+USAGE="-n USERNAME"
+USERNAME=""
+while getopts ":n:" OPTION; do
+  case "$OPTION" in
+    n) USERNAME="$OPTARG" ;;
+    *) usage ;;
+  esac
+done
+require_args -n "$USERNAME"
+
 title "Installing virtualization stack ..."
 
 # Verify that the AUR helper is available
@@ -617,10 +629,11 @@ PKGS+=(edk2-ovmf swtpm)
 sudo pacman -S --needed --noconfirm "${PKGS[@]}"
 
 # VirtIO drivers ISO for Windows guests (disk, network, virtiofs).
-yay -S --answerclean All --answerdiff None --removemake virtio-win
+yay -S --noconfirm --answerclean All --answerdiff None --removemake \
+  virtio-win
 
 # Allow the user to manage VMs without a password, requires a re-login.
-sudo usermod -aG libvirt "$(id -un)"
+sudo usermod -aG libvirt "${USERNAME}"
 sudo systemctl enable --now libvirtd.service
 
 # Start the default NAT network now and after every boot.

@@ -2,18 +2,20 @@
 set -Eeuo pipefail
 
 # -----------------------------------------------------------------------------
-# This script installs and configures applications on Arch Linux.
-# It should be run on an already booted fresh Arch Linux installation.
-# The installation includes:
-# - yay helper for Arch User Repository (AUR)
-# - full GNOME configuration
-# - useful applications
-# --  configures nvim text editor
-# --  sets up an isolated python environment with Jupyter Notebook
-# --  performs minimal TexLive installation
-# --  optionally installs a virtualization stack
+# This script configures the environment of the normal user on Arch Linux.
+# It should be run by the normal user (no sudo required), in a terminal inside
+# the GNOME session, on a fresh installation after "install.sh".
+# First, the system-wide part is run as the admin user ("configure-system.sh").
+# Then the following is configured for the current user:
+# - Flatpak applications
+# - zsh and tmux
+# - GNOME
+# - isolated python environment with Jupyter Notebook
+# - minimal TexLive installation and Inkscape
+# - Julia packages
+# - nvim text editor
+# - VSCodium
 # -----------------------------------------------------------------------------
-
 
 
 #══════════════════════════════════════════════════════════════════════════════
@@ -623,47 +625,30 @@ cd "${TEMP_DIR}"
 OPTIONS=("Seafile client" "LaTeX and Inkscape" "ClamAV antivirus")
 OPTIONS+=("Virtualization (QEMU/KVM, libvirt)")
 multi_choice SELECTED OPTIONS "" "Select optional software to install:"
+SEAFILE="${SELECTED[0]}"
+INKSCAPE="${SELECTED[1]}"
+CLAMAV="${SELECTED[2]}"
+VIRTUALIZATION="${SELECTED[3]}"
 
 # -----------------------------------------------------------------------------
-# Install software
+# Run system-wide configuration as the admin user.
 # -----------------------------------------------------------------------------
 
-msg "Installing software ..."
-highlight "You may be prompted for a sudo password. (required to use pacman)"
-sudo pacman -Syu --noconfirm
-PKGS=()
-# File system management tools.
-PKGS+=(exfatprogs dosfstools)
-# Image/video viewing/editing.
-PKGS+=(guvcview)
-# Check spelling.
-PKGS+=(hunspell hunspell-en_us hunspell-de)
-# GUI libraries/tools.
-PKGS+=(xorg-xeyes qt5-wayland qt6-wayland)
-# Text editing.
-PKGS+=(cmark-gfm)
-sudo pacman -S --needed --noconfirm "${PKGS[@]}"
-success "Successfully installed software!"
-
-# -----------------------------------------------------------------------------
-# Install "yay" - an Arch User Repository (AUR) helper
-# -----------------------------------------------------------------------------
-
-download "${URL_REPO}/dist/arch-linux/install-yay.sh" "${TEMP_DIR}/install-yay.sh"
-bash "${TEMP_DIR}/install-yay.sh"
-
-# -----------------------------------------------------------------------------
-# Install AUR packages.
-# -----------------------------------------------------------------------------
-
-msg "Installing software from AUR ..."
-yay -S --needed --answerclean All --answerdiff None --removemake \
-  vscodium-bin openfortivpn-git ttf-ms-fonts
-if [[ "${SELECTED[0]}" == true ]]; then
-  yay -S --needed --answerclean None --answerdiff None --removemake \
-    seafile-client
-fi
-success "Successfully installed software from AUR!"
+# The admin is the first member of the "wheel" group.
+ADMIN="$(getent group wheel | cut -d: -f4 | cut -d, -f1)"
+download "${URL_REPO}/dist/arch-linux/configure-system.sh" \
+  "${TEMP_DIR}/configure-system.sh"
+# Allow the admin to read the script.
+chmod 755 "${TEMP_DIR}"
+ARGS=(-n "$(id -un)")
+[[ "${SEAFILE}" == true ]] && ARGS+=(-s)
+[[ "${INKSCAPE}" == true ]] && ARGS+=(-l)
+[[ "${CLAMAV}" == true ]] && ARGS+=(-c)
+[[ "${VIRTUALIZATION}" == true ]] && ARGS+=(-v)
+msg "Running system configuration as ${ADMIN} ..."
+highlight "Enter the password of ${ADMIN}."
+su - "${ADMIN}" -c \
+  "$(printf '%q ' bash "${TEMP_DIR}/configure-system.sh" "${ARGS[@]}")"
 
 # -----------------------------------------------------------------------------
 # Install Flatpak packages.
@@ -685,109 +670,75 @@ flatpak install --user --noninteractive "${PKGS[@]}"
 # Configure zsh.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/configure-zsh.sh" "${TEMP_DIR}/configure-zsh.sh"
+download "${URL_REPO}/dist/linux/configure-zsh.sh" \
+  "${TEMP_DIR}/configure-zsh.sh"
 bash "${TEMP_DIR}/configure-zsh.sh"
 
 # -----------------------------------------------------------------------------
 # Configure tmux.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/configure-tmux.sh" "${TEMP_DIR}/configure-tmux.sh"
+download "${URL_REPO}/dist/linux/configure-tmux.sh" \
+  "${TEMP_DIR}/configure-tmux.sh"
 bash "${TEMP_DIR}/configure-tmux.sh"
 
 # -----------------------------------------------------------------------------
 # Configure GNOME.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/arch-linux/configure-gnome.sh" "${TEMP_DIR}/configure-gnome.sh"
+download "${URL_REPO}/dist/arch-linux/configure-gnome.sh" \
+  "${TEMP_DIR}/configure-gnome.sh"
 bash "${TEMP_DIR}/configure-gnome.sh"
 
 # -----------------------------------------------------------------------------
 # Install Python and JupyterLab.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/install-python.sh" "${TEMP_DIR}/install-python.sh"
+download "${URL_REPO}/dist/linux/install-python.sh" \
+  "${TEMP_DIR}/install-python.sh"
 bash "${TEMP_DIR}/install-python.sh"
 download "${URL_REPO}/dist/linux/install-python-scientific.sh" \
   "${TEMP_DIR}/install-python-scientific.sh"
 bash "${TEMP_DIR}/install-python-scientific.sh"
 
 # -----------------------------------------------------------------------------
-# Install TeX Live and Inkscape.
+# Install TeX Live and configure Inkscape.
 # -----------------------------------------------------------------------------
 
-if [[ "${SELECTED[1]}" == true ]]; then
+if [[ "${INKSCAPE}" == true ]]; then
   download "${URL_REPO}/dist/linux/install-tex.sh" "${TEMP_DIR}/install-tex.sh"
   bash "${TEMP_DIR}/install-tex.sh"
   # Inkscape requires pdflatex, which is not yet in PATH of this shell
-  export PATH="$(echo "${HOME}"/.texlive/bin/*):${PATH}"
-  download "${URL_REPO}/dist/arch-linux/install-inkscape.sh" \
-    "${TEMP_DIR}/install-inkscape.sh"
-  bash "${TEMP_DIR}/install-inkscape.sh"
+  TEX_BIN="$(echo "${HOME}"/.texlive/bin/*)"
+  export PATH="${TEX_BIN}:${PATH}"
+  download "${URL_REPO}/dist/arch-linux/configure-inkscape.sh" \
+    "${TEMP_DIR}/configure-inkscape.sh"
+  bash "${TEMP_DIR}/configure-inkscape.sh"
 fi
 
 # -----------------------------------------------------------------------------
-# Install Julia.
+# Install Julia packages.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/install-julia.sh" "${TEMP_DIR}/install-julia.sh"
-bash "${TEMP_DIR}/install-julia.sh"
-
-# -----------------------------------------------------------------------------
-# Install ClamAV.
-# -----------------------------------------------------------------------------
-
-if [[ "${SELECTED[2]}" == true ]]; then
-  download "${URL_REPO}/dist/arch-linux/install-clamav.sh" \
-    "${TEMP_DIR}/install-clamav.sh"
-  bash "${TEMP_DIR}/install-clamav.sh"
-fi
+download "${URL_REPO}/dist/linux/configure-julia.sh" \
+  "${TEMP_DIR}/configure-julia.sh"
+bash "${TEMP_DIR}/configure-julia.sh"
 
 # -----------------------------------------------------------------------------
 # Configure nvim.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/configure-nvim.sh" "${TEMP_DIR}/configure-nvim.sh"
+download "${URL_REPO}/dist/linux/configure-nvim.sh" \
+  "${TEMP_DIR}/configure-nvim.sh"
 bash "${TEMP_DIR}/configure-nvim.sh"
 
 # -----------------------------------------------------------------------------
-# Install rootless Docker.
+# Configure VSCodium.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/install-docker.sh" "${TEMP_DIR}/install-docker.sh"
-sudo bash "${TEMP_DIR}/install-docker.sh" -n "$(id -un)"
-
-# -----------------------------------------------------------------------------
-# Install virtualization stack.
-# -----------------------------------------------------------------------------
-
-if [[ "${SELECTED[3]}" == true ]]; then
-  download "${URL_REPO}/dist/arch-linux/install-virtualization.sh" \
-    "${TEMP_DIR}/install-virtualization.sh"
-  bash "${TEMP_DIR}/install-virtualization.sh"
-fi
-
-# -----------------------------------------------------------------------------
-# Configure VS Codium.
-# -----------------------------------------------------------------------------
-
-msg "Configuring VS Codium ..."
-mkdir -p "${HOME}/.config/VSCodium/User"
-# "${HOME}/.var/app/com.vscodium.codium/config/VSCodium/..."
-download "${URL_REPO}/lib/vscodium/settings.json" \
-  "${HOME}/.config/VSCodium/User/settings.json"
-download "${URL_REPO}/lib/vscodium/keybindings.json" \
-  "${HOME}/.config/VSCodium/User/keybindings.json"
-EXTENSIONS=(james-yu.latex-workshop ms-python.python ms-python.debugpy)
-EXTENSIONS+=(ms-toolsai.jupyter ms-toolsai.jupyter-keymap)
-EXTENSIONS+=(ms-toolsai.vscode-jupyter-cell-tags ms-toolsai.jupyter-renderers)
-EXTENSIONS+=(jeanp413.open-remote-ssh)
-EXTENSIONS+=(streetsidesoftware.code-spell-checker)
-EXTENSIONS+=(streetsidesoftware.code-spell-checker-german)
-for EXTENSION in "${EXTENSIONS[@]}"; do
-  codium --install-extension "${EXTENSION}"
-done
-success "Successfully configured VS Codium!"
+download "${URL_REPO}/dist/arch-linux/configure-codium.sh" \
+  "${TEMP_DIR}/configure-codium.sh"
+bash "${TEMP_DIR}/configure-codium.sh"
 
 # -----------------------------------------------------------------------------
 # Miscellaneous tasks.
@@ -796,17 +747,10 @@ success "Successfully configured VS Codium!"
 msg "Finishing touches ..."
 
 # Enable services.
-systemctl enable --user pipewire-pulse
+systemctl enable --user --now pipewire-pulse.socket
 
 # Enable SSH agent to store passwords during a GNOME session.
 systemctl enable --user --now gcr-ssh-agent.socket
-
-# Change lockout settings in PAM
-sudo sed -i \
-  -e 's/^#\s*deny\s*=.*/deny = 5/' \
-  -e 's/^#\s*fail_interval\s*=.*/fail_interval = 600/' \
-  -e 's/^#\s*unlock_time\s*=.*/unlock_time = 300/' \
-  /etc/security/faillock.conf
 
 # Add Seafile to autostart, if installed.
 SEAFILE_DESKTOP="/usr/share/applications/com.seafile.seafile-applet.desktop"
@@ -822,5 +766,6 @@ xdg-settings set default-web-browser org.mozilla.firefox.desktop
 git config --global credential.helper libsecret
 
 success "Arch Linux configuration finished!"
+highlight "Reboot to apply all changes (groups, services, GNOME)."
 
 # -----------------------------------------------------------------------------

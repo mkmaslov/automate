@@ -3,6 +3,7 @@ set -euo pipefail
 
 #------------------------------------------------------------------------------
 # This script installs and configures ClamAV antivirus.
+# Usage: -n USERNAME (the user whose files are excluded from scanning)
 #------------------------------------------------------------------------------
 
 # BEGIN_SHARED
@@ -17,6 +18,18 @@ return 1 2>/dev/null || exit 1
 #══════════════════════════════════════════════════════════════════════════════
 # MAIN SCRIPT
 #══════════════════════════════════════════════════════════════════════════════
+
+# Parse CLI arguments.
+USAGE="-n USERNAME"
+USERNAME=""
+while getopts ":n:" OPTION; do
+  case "$OPTION" in
+    n) USERNAME="$OPTARG" ;;
+    *) usage ;;
+  esac
+done
+require_args -n "$USERNAME"
+PATH_HOME="$(getent passwd "$USERNAME" | cut -d: -f6)"
 
 title "Installing ClamAV antivirus..."
 highlight "You may be prompted for a sudo password. (required to use pacman)"
@@ -43,10 +56,10 @@ msed "$CONF" '^#OnAccessIncludePath /home$' "OnAccessIncludePath /home"
 # DetectPUA, AlertBrokenMedia, OnAccessExtraScanning, OnAccessPrevention
 
 # Add folders to ClamAV exclude path
-EXCLUDES="OnAccessExcludePath ${HOME}/.mozilla/firefox/\n"
-EXCLUDES+="OnAccessExcludePath ${HOME}/.cache/mozilla/firefox/\n"
-EXCLUDES+="OnAccessExcludePath ${HOME}/.config/libreoffice/4/user/basic/\n"
-EXCLUDES+="OnAccessExcludePath ${HOME}/.seafile/Seafile/.seafile-data"
+EXCLUDES="OnAccessExcludePath ${PATH_HOME}/.mozilla/firefox/\n"
+EXCLUDES+="OnAccessExcludePath ${PATH_HOME}/.cache/mozilla/firefox/\n"
+EXCLUDES+="OnAccessExcludePath ${PATH_HOME}/.config/libreoffice/4/user/basic/\n"
+EXCLUDES+="OnAccessExcludePath ${PATH_HOME}/.seafile/Seafile/.seafile-data"
 awk -v marker='^#?OnAccessExcludePath' -v add="$EXCLUDES" \
   '{print} !i && $0 ~ marker {print add; i=1}' "$CONF" > "${PATH_TMP}/clamd.conf"
 # Unlike "mv", "cp" keeps the owner and mode of the config file

@@ -2,7 +2,8 @@
 set -euo pipefail
 
 #------------------------------------------------------------------------------
-# Install Julia and packages used for scientific computing
+# Install packages used for scientific computing in Julia.
+# Julia itself is installed by "configure-system.sh".
 #------------------------------------------------------------------------------
 
 # BEGIN_SHARED
@@ -18,20 +19,16 @@ return 1 2>/dev/null || exit 1
 # MAIN SCRIPT
 #══════════════════════════════════════════════════════════════════════════════
 
-msg "Installing Julia..."
+msg "Installing Julia packages..."
 
-# Verify that the AUR helper and Python environment are available
-enforce_cmds yay
+# Verify that Julia and the Python environment are available
+enforce_cmds julia
 
 PATH_VENV="${HOME}/.python_venv"
 PYTHON="${PATH_VENV}/bin/python"
 JUPYTER="${PATH_VENV}/bin/jupyter"
 [ -x "$PYTHON" ] || terminate "Python virtual environment not found at ${PATH_VENV}"
 [ -x "$JUPYTER" ] || terminate "Jupyter not found at ${JUPYTER}"
-
-# Install Julia from the AUR
-yay -S --answerclean All --answerdiff None --removemake --needed julia-bin
-enforce_cmds julia
 
 # Install Julia packages and connect IJulia and PyPlot to the Python environment
 PYTHON="$PYTHON" JUPYTER="$JUPYTER" \
@@ -53,6 +50,6 @@ PYTHON="$PYTHON" JUPYTER="$JUPYTER" \
   Pkg.build("PyPlot")
 JULIA
 
-success "Successfully installed Julia!"
+success "Successfully installed Julia packages!"
 
 #------------------------------------------------------------------------------

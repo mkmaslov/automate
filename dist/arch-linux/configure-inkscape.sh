@@ -2,7 +2,8 @@
 set -euo pipefail
 
 #------------------------------------------------------------------------------
-# Install Julia and packages used for scientific computing
+# Install the TexText extension for rendering LaTeX in Inkscape.
+# Inkscape is installed by "configure-system.sh".
 #------------------------------------------------------------------------------
 
 
@@ -590,45 +591,65 @@ get_next_free_partition_number() {
   '
 }
 
-#══════════════════════════════════════════════════════════════════════════════
+#════════════════════════════════════════════════════════════════════════════════
 # MAIN SCRIPT
-#══════════════════════════════════════════════════════════════════════════════
+#═════════════════════════════════════════════════════════════════════════════
 
-msg "Installing Julia..."
+title "Configuring Inkscape..."
 
-# Verify that the AUR helper and Python environment are available
-enforce_cmds yay
+[[ "$(detect_os)" == arch ]] || terminate "This installer requires Arch Linux"
+[[ "$(id -u)" -ne 0 ]] || terminate "Run this script as a normal user, not root"
+enforce_cmds inkscape jq python3 tar || exit 1
+command -v pdflatex >/dev/null 2>&1 || \
+  terminate "Please install LaTeX before proceeding"
 
-PATH_VENV="${HOME}/.python_venv"
-PYTHON="${PATH_VENV}/bin/python"
-JUPYTER="${PATH_VENV}/bin/jupyter"
-[ -x "$PYTHON" ] || terminate "Python virtual environment not found at ${PATH_VENV}"
-[ -x "$JUPYTER" ] || terminate "Jupyter not found at ${JUPYTER}"
+if ! command -v curl >/dev/null 2>&1 && \
+   ! command -v wget >/dev/null 2>&1; then
+  terminate 'Install either "curl" or "wget" to proceed'
+fi
 
-# Install Julia from the AUR
-yay -S --answerclean All --answerdiff None --removemake --needed julia-bin
-enforce_cmds julia
+TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/textext-install.XXXXXX")"
+cleanup() {
+  local EXIT_CODE=$?
+  trap - EXIT
+  rm -rf -- "${TEMP_DIR}"
+  exit "${EXIT_CODE}"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-# Install Julia packages and connect IJulia and PyPlot to the Python environment
-PYTHON="$PYTHON" JUPYTER="$JUPYTER" \
-  julia --startup-file=no --history-file=no <<'JULIA'
-  using Pkg
+# Resolve and download the latest TexText release.
+RELEASE_METADATA="${TEMP_DIR}/release.json"
+download \
+  "https://api.github.com/repos/textext/textext/releases/latest" \
+  "${RELEASE_METADATA}"
+VERSION="$(jq -er '.tag_name | select(type == "string" and length > 0)' \
+  "${RELEASE_METADATA}")"
+ARCHIVE="${TEMP_DIR}/TexText-Linux-${VERSION}.tar.gz"
+download \
+  "https://github.com/textext/textext/releases/download/${VERSION}/TexText-Linux-${VERSION}.tar.gz" \
+  "${ARCHIVE}"
+tar -xzf "${ARCHIVE}" -C "${TEMP_DIR}"
 
-  Pkg.add("IJulia")
-  Pkg.add("PyPlot")
-  Pkg.add("LinearAlgebra")
-  Pkg.add("Printf")
-  Pkg.add("ProgressMeter")
-  Pkg.add("Unitful")
-  Pkg.add("UnitfulAtomic")
-  Pkg.add("SparseArrays")
-  Pkg.add("WignerSymbols")
-  Pkg.add("KrylovKit")
-  Pkg.add("Hungarian")
-  Pkg.add("HDF5")
-  Pkg.build("PyPlot")
-JULIA
+# Locate and run the versioned TexText installer directory.
+INSTALLER_DIR=""
+for PATH_CANDIDATE in "${TEMP_DIR}"/textext-*; do
+  [[ -d "${PATH_CANDIDATE}" ]] || continue
+  [[ -z "${INSTALLER_DIR}" ]] || terminate "Multiple TexText installers found"
+  INSTALLER_DIR="${PATH_CANDIDATE}"
+done
+[[ -n "${INSTALLER_DIR}" ]] || terminate "TexText installer was not extracted"
+( cd "${INSTALLER_DIR}" && python3 setup.py )
 
-success "Successfully installed Julia!"
+# Add the packages used by the repository's LaTeX documents only once.
+DEFAULT_PACKAGES_FILE="${HOME}/.config/inkscape/extensions/textext/default_packages.tex"
+DEFAULT_PACKAGES='\usepackage{physics,bm,xcolor,amsmath,amssymb}'
+[[ -f "${DEFAULT_PACKAGES_FILE}" ]] || \
+  terminate "TexText did not create ${DEFAULT_PACKAGES_FILE}"
+grep -qxF "${DEFAULT_PACKAGES}" "${DEFAULT_PACKAGES_FILE}" || \
+  printf '%s\n' "${DEFAULT_PACKAGES}" >> "${DEFAULT_PACKAGES_FILE}"
+
+success "Successfully configured Inkscape!"
 
 #------------------------------------------------------------------------------

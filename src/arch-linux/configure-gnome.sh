@@ -3,6 +3,7 @@ set -euo pipefail
 
 #------------------------------------------------------------------------------
 # This script configures GNOME desktop environment.
+# GNOME packages and system-wide settings are handled by "configure-system.sh".
 # It includes:
 # - GNOME applications
 # - GNOME Shell configuration
@@ -27,16 +28,6 @@ return 1 2>/dev/null || exit 1
 #------------------------------------------------------------------------------
 
 title "Installing GNOME applications ..."
-highlight "You may be prompted for a sudo password (required to use pacman)."
-
-# Install pacman packages.
-sudo pacman -Syu
-PKGS=()
-PKGS+=(gnome-tweaks gnome-software gnome-themes-extra)
-PKGS+=(gnome-shell-extensions gnome-shell-extension-appindicator)
-PKGS+=(gnome-shell-extension-dash-to-panel)
-PKGS+=(libheif gnome-disk-utility gvfs-mtp gvfs-gphoto2)
-sudo pacman -S --needed --noconfirm "${PKGS[@]}"
 
 # Install Flatpak packages.
 # Add Flathub for the current user, only system-wide is preconfigured.
@@ -63,12 +54,6 @@ gsettings set org.gnome.shell enabled-extensions \
   "['appindicatorsupport@rgcjonas.gmail.com', \
   'dash-to-panel@jderose9.github.com', \
   'user-theme@gnome-shell-extensions.gcampax.github.com']"
-
-# Mask localsearch services, as they may take too much CPU resources.
-sudo systemctl mask --global localsearch-3.service &>/dev/null
-sudo systemctl mask --global localsearch-control-3.service &>/dev/null
-sudo systemctl mask --global localsearch-writeback-3.service &>/dev/null
-sudo systemctl mask --global tinysparql-xdg-portal-3.service &>/dev/null
 
 # Disable calls to file indexer.
 gsettings set org.freedesktop.Tracker3.Miner.Files enable-monitors false
@@ -210,31 +195,18 @@ gsettings set \
 success "Successfully configured GNOME Shell!"
 
 #------------------------------------------------------------------------------
-# GNOME icons and desktop shortcuts.
+# GNOME desktop entries.
 #------------------------------------------------------------------------------
 
-# Install Numix Square icon pack.
-yay -S --answerclean All --answerdiff None --removemake \
-  numix-icon-theme-git numix-square-icon-theme-git
-
-# Create custom GNOME shortcuts.
+# Directory for user desktop entries.
 PATH_APPS="${HOME}/.local/share/applications"
 mkdir -p "${PATH_APPS}"
-download "${URL_REPO}/lib/gnome/codium-remote.desktop" \
-  "${PATH_APPS}/codium-remote.desktop"
-download "${URL_REPO}/lib/gnome/codium-wayland.desktop" \
-  "${PATH_APPS}/codium-wayland.desktop"
 
 # Hide useless desktop entries. User entries override the Flatpak ones.
 for APP in ebook-viewer lrfviewer ebook-edit; do
   printf '[Desktop Entry]\nType=Application\nName=%s\nNoDisplay=true\n' "${APP}" \
     > "${PATH_APPS}/com.calibre_ebook.calibre.${APP}.desktop"
 done
-
-# Create symbolic links for icons.
-sudo ln -sfn \
-  /usr/share/icons/Numix-Square/48/apps/transmission.svg \
-  /usr/share/icons/Numix-Square/48/apps/com.transmissionbt.Transmission.svg
 
 success "Finished configuring GNOME. (some changes may require a reboot)"
 

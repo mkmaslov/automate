@@ -2,7 +2,8 @@
 set -euo pipefail
 
 #------------------------------------------------------------------------------
-# Install Inkscape and the TexText extension for rendering LaTeX.
+# Install the TexText extension for rendering LaTeX in Inkscape.
+# Inkscape is installed by "configure-system.sh".
 #------------------------------------------------------------------------------
 
 # BEGIN_SHARED
@@ -18,19 +19,14 @@ return 1 2>/dev/null || exit 1
 # MAIN SCRIPT
 #═════════════════════════════════════════════════════════════════════════════
 
-title "Installing Inkscape..."
+title "Configuring Inkscape..."
 
 [[ "$(detect_os)" == arch ]] || terminate "This installer requires Arch Linux"
 [[ "$(id -u)" -ne 0 ]] || terminate "Run this script as a normal user, not root"
-enforce_cmds sudo pacman || exit 1
+enforce_cmds inkscape jq python3 tar || exit 1
 command -v pdflatex >/dev/null 2>&1 || \
   terminate "Please install LaTeX before proceeding"
 
-highlight "You may be prompted for a sudo password. (required to use pacman)"
-sudo pacman -S --needed --noconfirm \
-  inkscape gtksourceview3 jq python-tinycss2
-
-enforce_cmds jq python3 tar || exit 1
 if ! command -v curl >/dev/null 2>&1 && \
    ! command -v wget >/dev/null 2>&1; then
   terminate 'Install either "curl" or "wget" to proceed'
@@ -78,6 +74,6 @@ DEFAULT_PACKAGES='\usepackage{physics,bm,xcolor,amsmath,amssymb}'
 grep -qxF "${DEFAULT_PACKAGES}" "${DEFAULT_PACKAGES_FILE}" || \
   printf '%s\n' "${DEFAULT_PACKAGES}" >> "${DEFAULT_PACKAGES_FILE}"
 
-success "Successfully installed Inkscape!"
+success "Successfully configured Inkscape!"
 
 #------------------------------------------------------------------------------

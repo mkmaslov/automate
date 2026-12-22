@@ -1121,8 +1121,6 @@ if [[ "$SCRIPT_MODE" -le 2 ]]; then
   if [[ "${SERVER_MODE}" -eq 1 ]]; then
     # Minimalistic SSH server implementation, good for initramfs
     PKGS+=(dropbear)
-    # Docker
-    PKGS+=(docker docker-compose)
   fi
 
   # Install packages to the / (root) partition
