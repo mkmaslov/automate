@@ -6,7 +6,7 @@ set -euo pipefail
 # Usage: -n USERNAME (the user who will manage virtual machines)
 # It supports:
 # - CLI Linux guests
-# - Windows GUI guests (UEFI, TPM 2.0, SPICE, VirtIO drivers)
+# - Windows GUI guests (UEFI, TPM 2.0, SPICE)
 # - shared folders using virtiofs
 #------------------------------------------------------------------------------
 
@@ -36,9 +36,6 @@ require_args -n "$USERNAME"
 
 title "Installing virtualization stack ..."
 
-# Verify that the AUR helper is available
-enforce_cmds yay
-
 highlight "You may be prompted for a sudo password. (required to use pacman)"
 PKGS=()
 # QEMU/KVM, libvirt and GUI. qemu-base includes virtiofsd (shared folders).
@@ -51,10 +48,6 @@ PKGS+=(qemu-ui-spice-core qemu-chardev-spice qemu-audio-spice)
 # UEFI firmware and TPM emulator, required by Windows 11.
 PKGS+=(edk2-ovmf swtpm)
 sudo pacman -S --needed --noconfirm "${PKGS[@]}"
-
-# VirtIO drivers ISO for Windows guests (disk, network, virtiofs).
-yay -S --noconfirm --answerclean All --answerdiff None --removemake \
-  virtio-win
 
 # Allow the user to manage VMs without a password, requires a re-login.
 sudo usermod -aG libvirt "${USERNAME}"
