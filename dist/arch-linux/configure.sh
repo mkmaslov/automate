@@ -618,6 +618,16 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 cd "${TEMP_DIR}"
 
+# Reach the user session (systemd, D-Bus) even if the terminal lacks the
+# variables, i.e. after "su" or over SSH. The user must be logged in.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-\
+unix:path=${XDG_RUNTIME_DIR}/bus}"
+
+# Do not suspend on AC power while the script is running.
+gsettings set org.gnome.settings-daemon.plugins.power \
+  sleep-inactive-ac-type 'nothing'
+
 # -----------------------------------------------------------------------------
 # Choose optional software.
 # -----------------------------------------------------------------------------
