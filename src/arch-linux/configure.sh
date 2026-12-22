@@ -71,7 +71,8 @@ ARGS=(-n "$(id -un)")
 [[ "${VIRTUALIZATION}" == true ]] && ARGS+=(-v)
 msg "Running system configuration as ${ADMIN} ..."
 highlight "Enter the password of ${ADMIN}."
-su - "${ADMIN}" -c \
+# A pseudo-terminal is required for sudo prompts inside the admin script.
+su --pty - "${ADMIN}" -c \
   "$(printf '%q ' bash "${TEMP_DIR}/configure-system.sh" "${ARGS[@]}")"
 
 # -----------------------------------------------------------------------------
