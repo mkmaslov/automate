@@ -1074,7 +1074,7 @@ if [[ "$SCRIPT_MODE" -le 2 ]]; then
   # Documentation
   PKGS+=(man-db man-pages texinfo)
   # CLI tools
-  PKGS+=(zsh audit tmux neovim btop git go jq rsync powertop fdupes)
+  PKGS+=(zsh audit tmux neovim btop git go jq rsync powertop fdupes bat)
   # CLI fonts
   PKGS+=(terminus-font)
   # Networking tools

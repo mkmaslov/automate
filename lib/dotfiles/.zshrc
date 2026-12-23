@@ -68,9 +68,11 @@ fi
 alias grep='grep --color=auto'
 if command -v bat >/dev/null 2>&1; then
   alias bat='bat --style=plain --paging=never'
+  alias cat='command bat -P'
 fi
 if command -v batcat >/dev/null 2>&1; then
   alias bat='batcat --style=plain --paging=never'
+  alias cat='command batcat -P'
 fi
 #------------------------------------------------------------------------------
 # Load zsh modules
