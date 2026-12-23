@@ -33,8 +33,7 @@ trap cleanup EXIT INT TERM
 #------------------------------------------------------------------------------
 
 title "Welcome to Arch Linux USB medium creation tool!"
-enforce_cmds gpg diskutil fdisk newfs_msdos || \
-  terminate "Install the missing tools (GnuPG: brew install gnupg)."
+enforce_cmds gpg diskutil fdisk newfs_msdos
 title "Downloading the latest Arch Linux image and its GPG signature:"
 
 # Download Arch Linux image and its GPG signature
@@ -69,7 +68,7 @@ PGP_KEY=$(curl --silent https://archlinux.org/download/ | \
 msg "Fingerprints should match (the second one is from the website):"
 msg "gpg:           ${FPR_GPG}"
 msg "archlinux.org: ${PGP_KEY%?}"
-confirm_or_exit "Do you confirm that the GPG signature is correct [y/N]?"
+confirm_or_exit "Do you confirm that the GPG signature is correct"
 success "Signature confirmed."
 
 #------------------------------------------------------------------------------
@@ -79,7 +78,7 @@ success "Signature confirmed."
 # Prompt for a target drive
 choose_disk_macos DISK
 confirm_or_exit \
-  "Proceeding will erase all data on ${RED}${DISK}${BLUE}. Do you agree [y/N]?"
+  "Proceeding will erase all data on ${RED}${DISK}${BLUE}. Do you agree"
 success "Proceeding with ${DISK}."
 
 title "Writing data to USB drives requires superuser privileges:"
@@ -145,11 +144,11 @@ msg "You could use the same partition to store \"authorized_keys\" file" \
   "for an SSH server."
 
 # Prompt whether to remove the cache directory (yes, by default)
-ask RESPONSE "Do you want to remove the cache directory [Y/n]?"
-case "$RESPONSE" in
-  [nN]|[nN][oO]) success "Finished. ${PATH_CACHE} is preserved." ;;
-  *) rm -rf "${PATH_CACHE}"
-     success "Finished. ${PATH_CACHE} is removed." ;;
-esac
+if ask_yn "Do you want to remove the cache directory"; then
+  rm -rf "${PATH_CACHE}"
+  success "Finished. ${PATH_CACHE} is removed."
+else
+  success "Finished. ${PATH_CACHE} is preserved."
+fi
 
 #------------------------------------------------------------------------------

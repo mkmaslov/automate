@@ -42,13 +42,14 @@ python3 -m venv "${PATH_VENV}"
 # Add shortcuts to .zshrc and .bashrc
 VENV_BLOCK='export PYTHON_VENV_PATH="${HOME}/.python_venv"
 export PIP_CACHE_DIR="${PYTHON_VENV_PATH}/pip-cache"
-export PYTHONPYCACHEPREFIX="${PYTHON_VENV_PATH}/pycache"'
-append_block "# Global Python defaults" "$VENV_BLOCK" "${HOME}/.zshrc"
-append_block "# Global Python defaults" "$VENV_BLOCK" "${HOME}/.bashrc"
+export PYTHONPYCACHEPREFIX="${PYTHON_VENV_PATH}/pycache"
+export PYTHON_VENV_BIN="${PYTHON_VENV_PATH}/bin"'
+append_block "# Global Python defaults" "$VENV_BLOCK" \
+  "${HOME}/.zshrc" "${HOME}/.bashrc"
 VENV_BLOCK='alias venv-pip="${PYTHON_VENV_PATH}/bin/pip"
 alias venv-python="${PYTHON_VENV_PATH}/bin/python"'
-append_block "# Python CLI aliases" "$VENV_BLOCK" "${HOME}/.zshrc"
-append_block "# Python CLI aliases" "$VENV_BLOCK" "${HOME}/.bashrc"
+append_block "# Python CLI aliases" "$VENV_BLOCK" \
+  "${HOME}/.zshrc" "${HOME}/.bashrc"
 
 success "Successfully installed Python!"
 

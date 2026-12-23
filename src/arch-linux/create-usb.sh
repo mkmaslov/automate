@@ -71,7 +71,7 @@ PGP_KEY=$(curl --silent https://archlinux.org/download/ | \
 msg "Fingerprints should match (the second one is from the website):"
 msg "gpg:           ${FPR_GPG}"
 msg "archlinux.org: ${PGP_KEY::-1}"
-confirm_or_exit "Do you confirm that the GPG signature is correct [y/N]?"
+confirm_or_exit "Do you confirm that the GPG signature is correct"
 success "Signature confirmed."
 
 #------------------------------------------------------------------------------
@@ -82,7 +82,7 @@ success "Signature confirmed."
 TITLE="Select a USB drive (entire block device, not a partition):"
 choose_disk_linux DISK "$TITLE"
 confirm_or_exit \
-  "Proceeding will erase all data on ${RED}${DISK}${BLUE}. Do you agree [y/N]?"
+  "Proceeding will erase all data on ${RED}${DISK}${BLUE}. Do you agree"
 success "Proceeding with ${DISK}."
 
 title "Writing data to USB drives requires superuser privileges:"
@@ -127,12 +127,11 @@ msg "You could use the same partition to store \"authorized_keys\" file" \
   "for an SSH server."
 
 # Prompt whether to remove the cache directory (yes, by default)
-ask RESPONSE "Do you want to remove the cache directory [Y/n]?"
-if [[ ${RESPONSE,,} =~ ^(n|no)$ ]]; then
-  success "Finished. ${PATH_CACHE} is preserved."
-else
+if ask_yn "Do you want to remove the cache directory"; then
   rm -rf "${PATH_CACHE}"
   success "Finished. ${PATH_CACHE} is removed."
+else
+  success "Finished. ${PATH_CACHE} is preserved."
 fi
 
 #------------------------------------------------------------------------------

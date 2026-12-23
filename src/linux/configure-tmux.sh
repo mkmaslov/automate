@@ -24,7 +24,7 @@ enforce_cmds tmux git
 # Obtain information about the user
 USERNAME="$(id -un)"
 GROUP_NAME="$(id -gn "${USERNAME}")"
-PATH_HOME="$(eval echo "~${USERNAME}")"
+PATH_HOME="$(get_home "$USERNAME")"
 
 # Paths
 PATH_TMUX_CONF="${PATH_HOME}/.tmux.conf"

@@ -26,8 +26,7 @@ return 1 2>/dev/null || exit 1
 # Confirm whether a certain requirement
 # for continuing installation is fulfilled. If not - cancel the installation.
 confirm() {
-  ask RESPONSE "${1} [Y/n]?"
-  if [[ ${RESPONSE,,} =~ ^(n|no)$ ]]; then
+  if ! ask_yn "$1"; then
     [[ -n "${2:-}" ]] && "$2" || printf "\n"
     fail "Cancelling installation!"
     unmount_drives
@@ -498,7 +497,7 @@ if [[ "$SCRIPT_MODE" -le 2 ]]; then
   # Documentation
   PKGS+=(man-db man-pages texinfo)
   # CLI tools
-  PKGS+=(zsh audit tmux neovim btop git go jq rsync powertop fdupes bat)
+  PKGS+=(zsh audit tmux vim neovim btop git go jq rsync powertop fdupes bat)
   # CLI fonts
   PKGS+=(terminus-font)
   # Networking tools
@@ -566,7 +565,6 @@ if [[ "$SCRIPT_MODE" -le 2 ]]; then
   fi
   if [[ "${GPU_MODE}" -eq 1 ]]; then
     systemctl enable nvidia-suspend.service --root=/mnt &>/dev/null
-    systemctl enable nvidia-hibernate.service --root=/mnt &>/dev/null
     systemctl enable nvidia-resume.service --root=/mnt &>/dev/null
     systemctl enable switcheroo-control.service --root=/mnt &>/dev/null
   fi
@@ -834,7 +832,7 @@ if [[ "$SCRIPT_MODE" -le 4 ]]; then
   # Create Unified Kernel Image
   title "Creating Unified Kernel Image:"
   # Kernel parameters: disk mapping
-  CMDLINE="root=UUID=${ROOT_UUID} resume=UUID=${SWAP_UUID} rw "
+  CMDLINE="root=UUID=${ROOT_UUID} rw "
   # LUKS container is opened via crypttab.initramfs (sd-encrypt hook),
   # "cryptdevice=" is only used by the legacy "encrypt" hook
   #CMDLINE+="cryptdevice=UUID=${LVM_UUID}:main rw "
@@ -860,6 +858,8 @@ if [[ "$SCRIPT_MODE" -le 4 ]]; then
   if [[ "${SERVER_MODE}" -eq 0 ]]; then
     CMDLINE+="quiet splash "
   fi
+  # Kernel parameters: prefer S3 sleep (ignored if firmware lacks S3)
+  CMDLINE+="mem_sleep_default=deep "
   # Kernel parameters: Audit framework
   CMDLINE+="audit=1 "
   # Kernel parameters: AppArmor

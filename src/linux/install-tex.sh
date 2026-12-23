@@ -26,23 +26,10 @@ case "$(detect_os)" in
   *) terminate "Unsupported OS; supported: Arch Linux, Debian, macOS" ;;
 esac
 
-enforce_cmds perl tar || exit 1
-if ! command -v curl >/dev/null 2>&1 && \
-   ! command -v wget >/dev/null 2>&1; then
-  terminate 'Install either "curl" or "wget" to proceed'
-fi
+enforce_cmds perl tar
 
 TEXLIVE_ROOT="${HOME}/.texlive"
-TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/texlive-install.XXXXXX")"
-cleanup() {
-  local EXIT_CODE=$?
-  trap - EXIT
-  rm -rf -- "${TEMP_DIR}"
-  exit "${EXIT_CODE}"
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+make_temp_dir TEMP_DIR
 
 # Download and unpack the current TeX Live network installer.
 INSTALLER_ARCHIVE="${TEMP_DIR}/install-tl-unx.tar.gz"
@@ -100,8 +87,8 @@ TEX_PACKAGES=(
 # Make the host-specific binaries available in future zsh and bash sessions.
 printf -v TEXLIVE_PATH_BLOCK \
   'export PATH="${HOME}/.texlive/bin/%s:${PATH}"' "${TEXLIVE_PLATFORM}"
-append_block "# TeX Live binaries" "${TEXLIVE_PATH_BLOCK}" "${HOME}/.zshrc"
-append_block "# TeX Live binaries" "${TEXLIVE_PATH_BLOCK}" "${HOME}/.bashrc"
+append_block "# TeX Live binaries" "${TEXLIVE_PATH_BLOCK}" \
+  "${HOME}/.zshrc" "${HOME}/.bashrc"
 
 success "Successfully installed TeX Live!"
 

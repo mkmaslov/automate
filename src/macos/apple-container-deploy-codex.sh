@@ -20,22 +20,12 @@ return 1 2>/dev/null || exit 1
 
 # Parse script arguments
 USAGE="-n NAME"
-NAME=""
-while getopts ":n:" opt; do
-  case "$opt" in
-    n) NAME="$OPTARG" ;;
-    :) error "Missing value for -$OPTARG"; usage ;;
-    \?) error "Unknown option: -$OPTARG"; usage ;;
-  esac
-done
-shift "$((OPTIND - 1))"
-(( $# == 0 )) || { error "Unexpected argument: $1"; usage; }
-require_args -n "$NAME"
+parse_args "n:NAME" "$@"
 
 # Perform preliminary checks
 [[ $NAME =~ ^[a-z][a-z0-9-]{0,39}$ ]] || terminate "bad container name"
 [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || terminate "Apple Silicon required"
-[[ $(id -u) -ne 0 ]] || terminate "run as normal user, not root"
+require_user normal
 [[ -z ${SUDO_USER:-} ]] || terminate "run directly, without sudo"
 command -v container >/dev/null || terminate "Apple Container required"
 

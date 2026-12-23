@@ -2,7 +2,7 @@
 set -euo pipefail
 
 #------------------------------------------------------------------------------
-# Install the virtualization stack (QEMU/KVM, libvirt, virt-manager).
+# Install the virtualization stack (QEMU/KVM, libvirt).
 # Usage: -n USERNAME (the user who will manage virtual machines)
 # It supports:
 # - CLI Linux guests
@@ -25,21 +25,14 @@ return 1 2>/dev/null || exit 1
 
 # Parse CLI arguments.
 USAGE="-n USERNAME"
-USERNAME=""
-while getopts ":n:" OPTION; do
-  case "$OPTION" in
-    n) USERNAME="$OPTARG" ;;
-    *) usage ;;
-  esac
-done
-require_args -n "$USERNAME"
+parse_args "n:USERNAME" "$@"
 
 title "Installing virtualization stack ..."
 
 highlight "You may be prompted for a sudo password. (required to use pacman)"
 PKGS=()
 # QEMU/KVM, libvirt and GUI. qemu-base includes virtiofsd (shared folders).
-PKGS+=(qemu-base libvirt virt-manager dmidecode)
+PKGS+=(qemu-base libvirt dmidecode)
 # Default NAT network. "iptables" provides "iptables-nft" required by libvirt.
 PKGS+=(dnsmasq iptables)
 # Display, clipboard and audio of graphical guests.

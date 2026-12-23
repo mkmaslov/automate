@@ -21,22 +21,14 @@ return 1 2>/dev/null || exit 1
 
 # Parse CLI arguments.
 USAGE="-n USERNAME"
-USERNAME=""
-while getopts ":n:" OPTION; do
-  case "$OPTION" in
-    n) USERNAME="$OPTARG" ;;
-    *) usage ;;
-  esac
-done
-require_args -n "$USERNAME"
-PATH_HOME="$(getent passwd "$USERNAME" | cut -d: -f6)"
+parse_args "n:USERNAME" "$@"
+PATH_HOME="$(get_home "$USERNAME")"
 
 title "Installing ClamAV antivirus..."
 highlight "You may be prompted for a sudo password. (required to use pacman)"
 sudo pacman -S --needed --noconfirm clamav
 
-PATH_TMP="$(mktemp -d)"
-trap 'rm -rf "$PATH_TMP"' EXIT
+make_temp_dir PATH_TMP
 
 # Replace a pattern in a config file
 msed() { sudo sed -i "s,$2,$3,g" "$1"; }

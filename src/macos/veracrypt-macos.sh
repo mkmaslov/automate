@@ -87,9 +87,8 @@ vc_create_drive() {
   local source_disk confirm
   choose_disk_macos source_disk
   MSG_STR="Proceeding will erase all data on"
-  MSG_STR+="${RED} ${source_disk}${YELLOW}. Do you agree [y/N]?"
-  ask RESPONSE "${MSG_STR}"
-  if [[ $RESPONSE =~ ^(yes|y|Y|YES|Yes)$ ]]; then
+  MSG_STR+="${RED} ${source_disk}${YELLOW}. Do you agree"
+  if ask_yn "${MSG_STR}" n; then
     success "Proceeding with ${source_disk}."
     local raw_disk="${source_disk/disk/rdisk}"
     sudo diskutil unmountDisk force "$source_disk" || true

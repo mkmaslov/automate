@@ -20,17 +20,10 @@ return 1 2>/dev/null || exit 1
 
 # Parse CLI arguments.
 USAGE="-n USERNAME"
-USERNAME=""
-while getopts ":n:" OPTION; do
-  case "$OPTION" in
-    n) USERNAME="$OPTARG" ;;
-    *) usage ;;
-  esac
-done
-require_args -n "$USERNAME"
+parse_args "n:USERNAME" "$@"
 
 # The installation script should be run as a root user.
-[[ "$(id -u)" -eq 0 ]] || terminate "Run this script as root"
+require_user root
 # The Docker should be run as a non-root user.
 [[ "$(id -u "$USERNAME")" -ne 0 ]] || terminate "Docker user must not be root"
 
@@ -104,7 +97,7 @@ modprobe ip_tables
 
 # Start the user's services at boot, even without an interactive login.
 USER_ID="$(id -u "$USERNAME")"
-PATH_HOME="$(getent passwd "$USERNAME" | cut -d: -f6)"
+PATH_HOME="$(get_home "$USERNAME")"
 loginctl enable-linger "$USERNAME"
 systemctl start "user@$USER_ID.service"
 

@@ -28,7 +28,6 @@ enforce_cmds codium zenity
 
 # Download settings and keybindings.
 PATH_USER="${HOME}/.config/VSCodium/User"
-mkdir -p "${PATH_USER}"
 download "${URL_REPO}/lib/vscodium/settings.json" \
   "${PATH_USER}/settings.json"
 download "${URL_REPO}/lib/vscodium/keybindings.json" \
@@ -47,7 +46,6 @@ done
 
 # Create a shortcut for remote development.
 PATH_APPS="${HOME}/.local/share/applications"
-mkdir -p "${PATH_APPS}"
 download "${URL_REPO}/lib/vscodium/codium-remote.desktop" \
   "${PATH_APPS}/codium-remote.desktop"
 

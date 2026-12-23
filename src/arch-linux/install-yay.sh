@@ -21,19 +21,10 @@ return 1 2>/dev/null || exit 1
 title 'Installing "yay" - an AUR helper...'
 
 [[ "$(detect_os)" == arch ]] || terminate "This installer requires Arch Linux"
-[[ "$(id -u)" -ne 0 ]] || terminate "Run this script as a normal user, not root"
-enforce_cmds git makepkg || exit 1
+require_user normal
+enforce_cmds git makepkg
 
-TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/yay-install.XXXXXX")"
-cleanup() {
-  local EXIT_CODE=$?
-  trap - EXIT
-  rm -rf -- "${TEMP_DIR}"
-  exit "${EXIT_CODE}"
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+make_temp_dir TEMP_DIR
 
 PATH_YAY="${TEMP_DIR}/yay"
 fetch_git "https://aur.archlinux.org/yay.git" "${PATH_YAY}"

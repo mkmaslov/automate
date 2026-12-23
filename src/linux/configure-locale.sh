@@ -37,13 +37,7 @@ enable_locale() {
 
 # Parse CLI arguments, exit if not specified
 USAGE="-l LOCALE"
-while getopts "l:" opt; do
-  case "$opt" in
-    l) LOCALE_SHORT="$OPTARG" ;;
-    *) usage ;;
-  esac
-done
-[[ ${LOCALE_SHORT:-} ]] || usage
+parse_args "l:LOCALE_SHORT" "$@"
 LOCALE="${LOCALE_SHORT}.UTF-8"
 LOCALE_GEN_ENTRY="${LOCALE} UTF-8"
 
@@ -66,10 +60,11 @@ case "${ID,,}:${ID_LIKE:-}" in
   debian*:*|ubuntu*:*|linuxmint*:*|pop*:*|*:*debian*)
     # Locale tools are in sbin, outside of a normal user's PATH
     export PATH="${PATH}:/usr/sbin"
-    enforce_cmds locale-gen || { $SUDO apt update; $SUDO apt install -y locales; }
+    command -v locale-gen >/dev/null || \
+      { $SUDO apt update; $SUDO apt install -y locales; }
     enable_locale
     $SUDO locale-gen
-    if enforce_cmds update-locale; then
+    if command -v update-locale >/dev/null; then
       $SUDO update-locale LANG="${LOCALE}"
     else
       echo "LANG=${LOCALE}" | $SUDO tee /etc/default/locale >/dev/null

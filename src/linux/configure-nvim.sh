@@ -24,15 +24,12 @@ enforce_cmds nvim git
 # Obtain information about the user
 USERNAME="$(id -un)"
 GROUP_NAME="$(id -gn "${USERNAME}")"
-PATH_HOME="$(eval echo "~${USERNAME}")"
+PATH_HOME="$(get_home "$USERNAME")"
 
 # Paths
 PATH_CONFIG_NVIM="${PATH_HOME}/.config/nvim"
 PATH_INIT_LUA="${PATH_CONFIG_NVIM}/init.lua"
 PATH_VIMRC="${PATH_HOME}/.vimrc"
-
-# Create Neovim config folder
-install -d -m 0755 -o "${USERNAME}" -g "${GROUP_NAME}" "${PATH_CONFIG_NVIM}"
 
 # Download dotfiles
 URL_VIMRC="${URL_REPO}/lib/dotfiles/.vimrc"

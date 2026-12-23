@@ -20,26 +20,13 @@ return 1 2>/dev/null || exit 1
 
 # Read parameters
 USAGE='-n <recipe> -p <ssh-public-key-path>'
-RECIPE=''
-SSH_KEY_FILE=''
-
-while getopts ':n:p:' OPTION; do
-  case "$OPTION" in
-    n) RECIPE="$OPTARG" ;;
-    p) SSH_KEY_FILE="$OPTARG" ;;
-    *) usage ;;
-  esac
-done
-shift "$((OPTIND - 1))"
-
-[[ $# -eq 0 ]] || usage
-require_args -n "$RECIPE" -p "$SSH_KEY_FILE"
+parse_args "n:RECIPE p:SSH_KEY_FILE" "$@"
 enforce_cmds docker systemctl loginctl id cat mktemp rm
 
 USER_ID="$(id -u)"
 USER_NAME="$(id -un)"
 
-[[ "$USER_ID" -ne 0 ]] || terminate "Run as your normal VM user."
+require_user normal
 
 export XDG_RUNTIME_DIR="/run/user/$USER_ID"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
@@ -71,8 +58,7 @@ fi
 [[ -r "$SSH_KEY_FILE" ]] || terminate "Cannot read: $SSH_KEY_FILE"
 
 # Download the Dockerfile.
-PATH_TMP="$(mktemp -d)"
-trap 'rm -rf "$PATH_TMP"' EXIT
+make_temp_dir PATH_TMP
 
 DOCKERFILE="$PATH_TMP/recipe.dockerfile"
 download "$URL_REPO/lib/docker/${RECIPE}.dockerfile" "$DOCKERFILE"

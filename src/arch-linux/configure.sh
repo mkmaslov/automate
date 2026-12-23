@@ -13,7 +13,7 @@ set -Eeuo pipefail
 # - isolated python environment with Jupyter Notebook
 # - minimal TexLive installation and Inkscape
 # - Julia packages
-# - nvim text editor
+# - nvim text editor (the admin and root users are configured by the above)
 # - VSCodium
 # -----------------------------------------------------------------------------
 
@@ -31,15 +31,7 @@ return 1 2>/dev/null || exit 1
 # -----------------------------------------------------------------------------
 
 # Create and automatically clean up a temporary folder.
-TEMP_DIR="$(mktemp -d /tmp/.post_install.XXXXXX)"
-cleanup() {
-  local EXIT_CODE=$?
-  rm -rf -- "${TEMP_DIR}"
-  return "${EXIT_CODE}"
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+make_temp_dir TEMP_DIR
 cd "${TEMP_DIR}"
 
 # Reach the user session (systemd, D-Bus) even if the terminal lacks the
@@ -58,12 +50,13 @@ gsettings set org.gnome.desktop.session idle-delay 0
 # -----------------------------------------------------------------------------
 
 OPTIONS=("Seafile client" "LaTeX and Inkscape" "ClamAV antivirus")
-OPTIONS+=("Virtualization (QEMU/KVM, libvirt)")
+OPTIONS+=("Virtualization (QEMU/KVM, libvirt)" "Docker (rootless)")
 multi_choice SELECTED OPTIONS "" "Select optional software to install:"
 SEAFILE="${SELECTED[0]}"
 INKSCAPE="${SELECTED[1]}"
 CLAMAV="${SELECTED[2]}"
 VIRTUALIZATION="${SELECTED[3]}"
+DOCKER="${SELECTED[4]}"
 
 # -----------------------------------------------------------------------------
 # Run system-wide configuration as the admin user.
@@ -80,6 +73,7 @@ ARGS=(-n "$(id -un)")
 [[ "${INKSCAPE}" == true ]] && ARGS+=(-l)
 [[ "${CLAMAV}" == true ]] && ARGS+=(-c)
 [[ "${VIRTUALIZATION}" == true ]] && ARGS+=(-v)
+[[ "${DOCKER}" == true ]] && ARGS+=(-d)
 msg "Running system configuration as ${ADMIN} ..."
 highlight "Enter the password of ${ADMIN}."
 # A pseudo-terminal is required for sudo prompts inside the admin script.
@@ -100,81 +94,68 @@ PKGS+=(com.github.jeromerobert.pdfarranger com.github.tchx84.Flatseal)
 PKGS+=(com.github.xournalpp.xournalpp com.protonvpn.www org.gimp.GIMP)
 PKGS+=(com.transmissionbt.Transmission org.libreoffice.LibreOffice)
 PKGS+=(org.mozilla.firefox org.signal.Signal org.telegram.desktop)
+PKGS+=(com.nextcloud.desktopclient.nextcloud org.keepassxc.KeePassXC)
+PKGS+=(org.gnome.EasyTAG org.gnome.Papers org.gnome.Showtime)
+PKGS+=(org.cryptomator.Cryptomator)
+# GUI frontends of the optional software.
+[[ "${CLAMAV}" == true ]] && PKGS+=(io.github.linx_systems.ClamUI)
+[[ "${VIRTUALIZATION}" == true ]] && PKGS+=(org.virt_manager.virt-manager)
 flatpak install --user --noninteractive "${PKGS[@]}"
 
 # -----------------------------------------------------------------------------
 # Configure zsh.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/configure-zsh.sh" \
-  "${TEMP_DIR}/configure-zsh.sh"
-bash "${TEMP_DIR}/configure-zsh.sh"
+run_remote linux/configure-zsh.sh
 
 # -----------------------------------------------------------------------------
 # Configure tmux.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/configure-tmux.sh" \
-  "${TEMP_DIR}/configure-tmux.sh"
-bash "${TEMP_DIR}/configure-tmux.sh"
+run_remote linux/configure-tmux.sh
 
 # -----------------------------------------------------------------------------
 # Configure GNOME.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/arch-linux/configure-gnome.sh" \
-  "${TEMP_DIR}/configure-gnome.sh"
-bash "${TEMP_DIR}/configure-gnome.sh"
+run_remote arch-linux/configure-gnome.sh
 
 # -----------------------------------------------------------------------------
 # Install Python and JupyterLab.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/install-python.sh" \
-  "${TEMP_DIR}/install-python.sh"
-bash "${TEMP_DIR}/install-python.sh"
-download "${URL_REPO}/dist/linux/install-python-scientific.sh" \
-  "${TEMP_DIR}/install-python-scientific.sh"
-bash "${TEMP_DIR}/install-python-scientific.sh"
+run_remote linux/install-python.sh
+run_remote linux/install-python-scientific.sh
 
 # -----------------------------------------------------------------------------
 # Install TeX Live and configure Inkscape.
 # -----------------------------------------------------------------------------
 
 if [[ "${INKSCAPE}" == true ]]; then
-  download "${URL_REPO}/dist/linux/install-tex.sh" "${TEMP_DIR}/install-tex.sh"
-  bash "${TEMP_DIR}/install-tex.sh"
+  run_remote linux/install-tex.sh
   # Inkscape requires pdflatex, which is not yet in PATH of this shell
   TEX_BIN="$(echo "${HOME}"/.texlive/bin/*)"
   export PATH="${TEX_BIN}:${PATH}"
-  download "${URL_REPO}/dist/arch-linux/configure-inkscape.sh" \
-    "${TEMP_DIR}/configure-inkscape.sh"
-  bash "${TEMP_DIR}/configure-inkscape.sh"
+  run_remote arch-linux/configure-inkscape.sh
 fi
 
 # -----------------------------------------------------------------------------
 # Install Julia packages.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/configure-julia.sh" \
-  "${TEMP_DIR}/configure-julia.sh"
-bash "${TEMP_DIR}/configure-julia.sh"
+run_remote linux/configure-julia.sh
 
 # -----------------------------------------------------------------------------
 # Configure nvim.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/configure-nvim.sh" \
-  "${TEMP_DIR}/configure-nvim.sh"
-bash "${TEMP_DIR}/configure-nvim.sh"
+run_remote linux/configure-nvim.sh
 
 # -----------------------------------------------------------------------------
 # Configure VSCodium.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/arch-linux/configure-codium.sh" \
-  "${TEMP_DIR}/configure-codium.sh"
-bash "${TEMP_DIR}/configure-codium.sh"
+run_remote arch-linux/configure-codium.sh
 
 # -----------------------------------------------------------------------------
 # Miscellaneous tasks.

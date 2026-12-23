@@ -35,6 +35,18 @@ PACKAGES=(jupyterlab numpy scipy matplotlib sympy pandas h5py pypdf torch)
 # Confirm that PyTorch can be imported from the virtual environment
 "$PYTHON" -c 'import torch'
 
+# Add Jupyter defaults and alias to .zshrc and .bashrc
+JUPYTER_BLOCK='export PYDEVD_DISABLE_FILE_VALIDATION=1
+export JUPYTER_CONFIG_DIR="${PYTHON_VENV_PATH}/etc/jupyter"
+export JUPYTER_DATA_DIR="${PYTHON_VENV_PATH}/share/jupyter"
+export JUPYTER_RUNTIME_DIR="${PYTHON_VENV_PATH}/share/jupyter/runtime"
+export IPYTHONDIR="${PYTHON_VENV_PATH}/etc/ipython"'
+append_block "# Global Jupyter defaults" "$JUPYTER_BLOCK" \
+  "${HOME}/.zshrc" "${HOME}/.bashrc"
+JUPYTER_BLOCK='alias venv-jupyter="${PYTHON_VENV_PATH}/bin/jupyter"'
+append_block "# Jupyter CLI alias" "$JUPYTER_BLOCK" \
+  "${HOME}/.zshrc" "${HOME}/.bashrc"
+
 success "Successfully installed scientific Python packages!"
 
 #------------------------------------------------------------------------------

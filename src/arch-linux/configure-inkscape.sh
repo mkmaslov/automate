@@ -22,26 +22,12 @@ return 1 2>/dev/null || exit 1
 title "Configuring Inkscape..."
 
 [[ "$(detect_os)" == arch ]] || terminate "This installer requires Arch Linux"
-[[ "$(id -u)" -ne 0 ]] || terminate "Run this script as a normal user, not root"
-enforce_cmds inkscape jq python3 tar || exit 1
+require_user normal
+enforce_cmds inkscape jq python3 tar
 command -v pdflatex >/dev/null 2>&1 || \
   terminate "Please install LaTeX before proceeding"
 
-if ! command -v curl >/dev/null 2>&1 && \
-   ! command -v wget >/dev/null 2>&1; then
-  terminate 'Install either "curl" or "wget" to proceed'
-fi
-
-TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/textext-install.XXXXXX")"
-cleanup() {
-  local EXIT_CODE=$?
-  trap - EXIT
-  rm -rf -- "${TEMP_DIR}"
-  exit "${EXIT_CODE}"
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+make_temp_dir TEMP_DIR
 
 # Resolve and download the latest TexText release.
 RELEASE_METADATA="${TEMP_DIR}/release.json"

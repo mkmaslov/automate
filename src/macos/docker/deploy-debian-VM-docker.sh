@@ -31,7 +31,7 @@ apt-get install -y --no-install-recommends \
   zsh vim neovim tmux dbus dbus-user-session
 
 # Install the SSH public key for the normal user.
-vm_home="$(getent passwd "$VM_USER" | cut -d: -f6)"
+vm_home="$(get_home "$VM_USER")"
 vm_group="$(id -gn "$VM_USER")"
 
 install -d -m 0700 -o "$VM_USER" -g "$vm_group" "$vm_home/.ssh"

@@ -12,21 +12,16 @@ set -euo pipefail
 
 URL_REPO="https://raw.githubusercontent.com/mkmaslov/automate/main"
 
-#══════════════════════════════════════════════════════════════════════════════
-# FUNCTIONS
-#══════════════════════════════════════════════════════════════════════════════
-
-#------------------------------------------------------------------------------
-# Colored output
-#------------------------------------------------------------------------------
-
 # Define colors
 RED=$'\033[1;31m'
 GREEN=$'\033[1;32m'
-YELLOW=$'\033[1;33m'
 BLUE=$'\033[1;34m'
 WHITE=$'\033[1;37m'
 COLOR_OFF=$'\033[0m'
+
+#══════════════════════════════════════════════════════════════════════════════
+# FUNCTIONS
+#══════════════════════════════════════════════════════════════════════════════
 
 # Output text in a given color
 cprint() {
@@ -43,62 +38,53 @@ cprint() {
 
 # Display a title
 title() { cprint 1 "$BLUE" "$*\n"; }
+
 # Display a message
 msg() { cprint 1 "$COLOR_OFF" "$*\n"; }
+
 # Display a highlighted message
 highlight() { cprint 1 "$WHITE" "$*\n"; }
+
 # Display a status line without a newline
 status() { cprint 1 "$WHITE" "$*"; }
-# Display code or terminal commands
-show_code() { cprint 1 "$WHITE" "->  $*\n"; }
+
 # Display a success message
 success() { cprint 1 "$GREEN" "$*\n"; }
+
 # Display a failure message
 fail() { cprint 2 "$RED" "$*\n"; }
+
 # Display an error message
 error() { cprint 2 "$RED" "ERROR: $*\n"; }
-# Display a warning message
-warning() { cprint 2 "$YELLOW" "WARN: $*\n"; }
+
 # Display an error and terminate the script
 terminate() { error "$@"; exit 1; }
-# Report a missing argument without terminating the script
-bad_arg() { error "$1 called without argument: $2"; return 1; }
-
-#------------------------------------------------------------------------------
-# User interaction prompts
-#------------------------------------------------------------------------------
 
 # Prompt user for a text response
-#ask() {
-#  local -n OUTPUT="${1:-}"
-#  local PROMPT="${2:-}"
-#  cprint 1 "$YELLOW" "$PROMPT "
-#  read -r OUTPUT
-#}
 ask() {
-  local output_var="$1" input
+  local OUTPUT_VAR="$1" INPUT
   cprint 1 "$BLUE" "${2:-} "
-  IFS= read -r input
-  printf -v "$output_var" '%s' "$input"
+  IFS= read -r INPUT
+  printf -v "$OUTPUT_VAR" '%s' "$INPUT"
 }
 
-# Prompt user for a hidden text response
-ask_secret() {
-  local output_var="$1" input
-  cprint 1 "$BLUE" "${2:-} "
-  IFS= read -rs input
-  printf '\n'
-  printf -v "$output_var" '%s' "$input"
+# Ask a yes/no question, succeed if the answer is yes
+# Arguments: QUESTION [DEFAULT], where DEFAULT is "y" (if omitted) or "n"
+# DEFAULT is used for an empty or unrecognized answer
+ask_yn() {
+  local DEFAULT="${2:-y}" HINT="[Y/n]" RESPONSE
+  [[ "$DEFAULT" == y ]] || HINT="[y/N]"
+  ask RESPONSE "$1 $HINT?"
+  case "$RESPONSE" in
+    [yY]|[yY][eE][sS]) return 0 ;;
+    [nN]|[nN][oO]) return 1 ;;
+    *) [[ "$DEFAULT" == y ]] ;;
+  esac
 }
 
 # Confirm further evaluation or exit
 confirm_or_exit() {
-  local response
-  ask response "$1"
-  if [[ ! $response =~ ^([yY]|[yY][eE][sS])$ ]]; then
-    error "Operation cancelled!"
-    exit 1
-  fi
+  ask_yn "$1" n || terminate "Operation cancelled!"
 }
 
 # Prompt user to choose a single option out of a list
@@ -204,354 +190,35 @@ single_choice() {
   printf -v "$OUTPUT_VAR" '%s' "$SELECTED"
 }
 
-# Prompt user to check any number of options in a list
-# Arguments: OUTPUT_VAR OPTIONS_VAR [DEFAULTS_VAR] [TITLE] [SUBTITLE]
-# DEFAULTS_VAR is an optional array of "true"/"false" initial states
-# OUTPUT_VAR receives an array of "true"/"false", one per option
-# Adapted from: https://unix.stackexchange.com/a/673436
-multi_choice() {
-  # Validate that the terminal is interactive
-  if ! [[ -t 0 && -t 1 ]]; then
-    error "${FUNCNAME[0]} requires an interactive terminal"
-    return 1
-  fi
-
-  # Parse arguments
-  local OUTPUT_VAR="$1"
-  local OPTIONS_VAR="$2"
-  local DEFAULTS_VAR="${3:-}"
-  local TITLE="${4:-}"
-  local SUBTITLE="${5:-}"
-  local -a OPTIONS_LIST DEFAULTS_LIST CHECKED=()
-  eval "OPTIONS_LIST=(\"\${${OPTIONS_VAR}[@]}\")"
-  [[ -z "${DEFAULTS_VAR}" ]] ||
-    eval "DEFAULTS_LIST=(\"\${${DEFAULTS_VAR}[@]}\")"
-  local COUNT="${#OPTIONS_LIST[@]}"
-  if ((COUNT == 0)); then
-    error "${FUNCNAME[0]} requires non-empty argument: OPTIONS"
-    return 1
-  fi
-
-  # Print out title, subtitle and instructions
-  [[ -n "${TITLE}" ]] && title "$TITLE\n"
-  [[ -n "${SUBTITLE}" ]] && highlight "$SUBTITLE\n"
-  printf '%s\n' "[ Navigate (Up/Down) | Toggle (Space) | Confirm (Enter) ]"
-
-  # Print the upper table border
-  local MAX_LEN HR IDX
-  MAX_LEN=$(printf '%s\n' "${OPTIONS_LIST[@]}" |
-    awk '{ if (length > max) max = length } END { print max }')
-  printf -v HR '%*s'  "$((MAX_LEN+7))" '' && HR=${HR// /—}
-  printf '%s\n' "$HR"
-
-  # Helper functions for terminal print control
-  local ESC=$'\033'
-  cursor_blink_on()  { printf "$ESC[?25h"; }
-  cursor_blink_off() { printf "$ESC[?25l"; }
-  cursor_to()        { printf "$ESC[$1;${2:-1}H"; }
-  get_cursor_row()   { IFS=';' read -sdR -p $'\E[6n' ROW COL; echo ${ROW#*[}; }
-
-  # Populate the selection from defaults, print empty lines for the options
-  for ((IDX=0; IDX<COUNT; IDX++)); do
-    [[ "${DEFAULTS_LIST[IDX]:-}" == true ]] &&
-      CHECKED+=(true) || CHECKED+=(false)
-    printf '\n'
-  done
-  # Print the lower table border
-  printf '%s\n' "$HR"
-
-  # Determine current screen position for overwriting the options
-  local LAST_ROW=$(get_cursor_row)
-  local START_ROW=$((LAST_ROW - 1 - COUNT))
-
-  # Print options by overwriting lines, highlight the option number $1
-  print_checklist() {
-    local IDX MARK
-    for ((IDX=0; IDX<COUNT; IDX++)); do
-      MARK="[ ]"
-      [[ "${CHECKED[IDX]}" == true ]] && MARK="[+]"
-      cursor_to "$((START_ROW + IDX))"
-      if ((IDX == $1)); then
-        printf '%s  %s[7m %s %s[27m' "$MARK" "$ESC" "${OPTIONS_LIST[IDX]}" "$ESC"
-      else
-        printf '%s   %s ' "$MARK" "${OPTIONS_LIST[IDX]}"
-      fi
-    done
-  }
-
-  # Restore the cursor upon interruption, restore previous traps afterwards
-  local OLD_TRAPS
-  OLD_TRAPS="$(trap -p INT TERM)"
-  trap 'cursor_blink_on; printf "\n"; exit 130' INT TERM
-  cursor_blink_off
-
-  # Main loop: wait for user response
-  local ACTIVE=0 KEY REST
-  while true; do
-    print_checklist "$ACTIVE"
-    # User key control (arrow keys are escape sequences of three characters)
-    KEY="" REST=""
-    IFS= read -rsn1 KEY
-    if [[ "$KEY" == "$ESC" ]]; then
-      IFS= read -rsn2 -t 1 REST || true
-      KEY+="$REST"
-    fi
-    case "$KEY" in
-      "")           print_checklist -1; break ;;
-      " ")          if [[ "${CHECKED[ACTIVE]}" == true ]]; then
-                      CHECKED[ACTIVE]=false
-                    else
-                      CHECKED[ACTIVE]=true
-                    fi ;;
-      k|"$ESC[A")   ACTIVE=$(((ACTIVE + COUNT - 1) % COUNT)) ;;
-      j|"$ESC[B")   ACTIVE=$(((ACTIVE + 1) % COUNT)) ;;
-    esac
-  done
-
-  # Return cursor position back to normal
-  cursor_to "$LAST_ROW"
-  cursor_blink_on
-  trap - INT TERM
-  eval "${OLD_TRAPS}"
-  # Return the selection
-  eval "${OUTPUT_VAR}=(\"\${CHECKED[@]}\")"
-}
-
-#------------------------------------------------------------------------------
-# Data loaders
-#------------------------------------------------------------------------------
-
-# Download a file using curl or wget
+# Download a file using curl or wget, create its directory if needed
 # The file is fetched into a temporary one first: AppArmor profiles may confine
 # curl to /tmp and parts of $HOME (i.e. no shell rc files, no system paths).
 # This also keeps an existing file intact if the download fails.
 download() {
-  local URL="${1:-}"
-  [[ -n "$URL" ]] || bad_arg "${FUNCNAME[0]}" "URL"
-  local PATH_OUT="${2:-}"
-  [[ -n "$PATH_OUT" ]] || bad_arg "${FUNCNAME[0]}" "PATH_OUT"
-  local TMP_OUT
+  local URL="$1" PATH_OUT="$2" TMP_OUT RC=0
+  mkdir -p "$(dirname "$PATH_OUT")"
+  command -v wget >/dev/null 2>&1 || enforce_cmds curl
   TMP_OUT="$(mktemp "${TMPDIR:-/tmp}/download.XXXXXX")"
   msg "Downloading ${PATH_OUT}"
-  if command -v wget >/dev/null 2>&1; then
-    wget -q --show-progress "${URL}" -O "${TMP_OUT}" \
-      || { rm -f "${TMP_OUT}"; return 1; }
-  elif command -v curl >/dev/null 2>&1; then
-    curl -fL --retry 3 --retry-delay 1 --progress-bar "$URL" -o "$TMP_OUT" \
-      || { rm -f "${TMP_OUT}"; return 1; }
-  else
-    rm -f "${TMP_OUT}"
-    error "install either \"wget\" or \"curl\" to proceed"
-    return 1
-  fi
   # "cat" keeps the mode and owner of an existing file, unlike "mv"
-  cat "${TMP_OUT}" > "${PATH_OUT}" || { rm -f "${TMP_OUT}"; return 1; }
-  rm -f "${TMP_OUT}"
+  {
+    if command -v wget >/dev/null 2>&1; then
+      wget -q --show-progress "$URL" -O "$TMP_OUT"
+    else
+      curl -fL --retry 3 --retry-delay 1 --progress-bar "$URL" -o "$TMP_OUT"
+    fi && cat "$TMP_OUT" > "$PATH_OUT"
+  } || RC=$?
+  rm -f "$TMP_OUT"
+  return "$RC"
 }
 
-# Pull or clone a repository
-fetch_git() {
-  local REMOTE="$1" DESTINATION="$2"
-  enforce_cmds git || { exit 1; }
-  if [[ -d "${DESTINATION}/.git" ]]; then
-    git -C "${DESTINATION}" pull --ff-only
-  else
-    git clone "${REMOTE}" "${DESTINATION}"
-  fi
-}
-
-# -----------------------------------------------------------------------------
-# Command verification
-# -----------------------------------------------------------------------------
-
-# Show script-specific usage and exit
-usage() {
-  [[ -n "${USAGE:-}" ]] || terminate "USAGE is not defined"
-  fail "Usage: ${0##*/} $USAGE"
-  exit 1
-}
-
-# Check required OPTION VALUE pairs after parsing
-# Syntax: require_args -n "$NAME"
-require_args() {
-  while (( $# )); do
-    [[ -n "$2" ]] || { error "Missing argument: $1"; usage; }
-    shift 2
-  done
-}
-
-check_sudo() {
-  if [ "$(id -u)" -eq 0 ] || \
-    { command -v sudo >/dev/null 2>&1 && \
-      sudo -n true >/dev/null 2>&1; }; then
-    SUDO_ENABLED=1
-  else
-    SUDO_ENABLED=0
-    return 1
-  fi
-}
-
-safe_sudo() {
-  [ -z "${SUDO_ENABLED+x}" ] && check_sudo
-  [ "$SUDO_ENABLED" = "1" ] || {
-    error "This operation requires sudo privileges!"
-    return 1
-  }
-  if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi
-}
-
-detect_pkg_mgr() {
-  if command -v pacman >/dev/null 2>&1; then
-    PKG_MGR=(safe_sudo pacman -S --needed)
-  elif command -v apt-get >/dev/null 2>&1; then
-    PKG_MGR=(safe_sudo apt-get install -y)
-  else
-    error "Unsupported package manager!"
-    return 1
-  fi
-}
-
-# Detect the current operating system
-detect_os() {
-  case "$OSTYPE" in
-    darwin*) printf '%s\n' macos ;;
-    linux*)  . /etc/os-release; printf '%s\n' "$ID" ;;
-  esac
-}
-
-require_cmd() {
-  local CMD="$1"
-  local PKG="${2:-$1}"
-  local REPLY
-
-  # Verify whether the command exists
-  command -v "$CMD" >/dev/null 2>&1 && return 0
-  error "Missing required command: $CMD!"
-
-  # Try installing the package
-  if [ -z "${PKG_MGR+x}" ] || [ "${#PKG_MGR[@]}" -eq 0 ]; then
-    detect_pkg_mgr || return 1
-  fi
-  ask REPLY "Try installing '$PKG' using ${PKG_MGR[*]}? [Y/n] "
-  case "$REPLY" in
-    ""|[Yy]|[Yy][Ee][Ss])
-      "${PKG_MGR[@]}" "$PKG" ;;
-    *)
-      echo "Cannot continue without '$CMD'!"
-      return 1
-      ;;
-  esac
-}
-
-# Enforce having certain CLI tools installed
+# Terminate the script unless certain CLI tools are installed
 enforce_cmds() {
-  local cmd
-  for cmd in "$@"; do
-    if ! command -v "$cmd" >/dev/null 2>&1; then
-      error "Missing required command: $cmd"
-      return 1
-    fi
+  local CMD
+  for CMD in "$@"; do
+    command -v "$CMD" >/dev/null 2>&1 ||
+      terminate "Missing required command: $CMD"
   done
-}
-
-# Retry command until it succeeds (at most 5 attempts)
-retry_cmd () {
-  local interrupted=0 attempt=1
-  trap 'interrupted=1' INT
-  until "$@"; do
-    local status=$?
-    if [ "$interrupted" -eq 1 ] || [ "$status" -eq 130 ]; then
-      trap - INT
-      return 130
-    fi
-    if [ "$attempt" -ge 5 ]; then
-      trap - INT
-      return "$status"
-    fi
-    attempt=$((attempt + 1))
-    warning "command failed with status ${status}. Retrying..."
-  done
-  trap - INT
-}
-
-#------------------------------------------------------------------------------
-# File editing
-#------------------------------------------------------------------------------
-
-# Check whether a file ends with a newline
-file_ends_with_newline() {
-  [[ ! -s "$1" ]] && return 0
-  [[ "$(tail -c 1 "$1" | od -An -t x1 | tr -d ' ')" == "0a" ]]
-}
-
-# Append block of text to a file
-# Block starts with a comment, ends with a horizontal line
-append_block() {
-  local comment="$1"
-  local block="$2"
-  local file="$3"
-  local line footer full_block tmp block_tmp
-  printf -v line '%*s' 79 ''
-  footer="#${line// /-}"
-  full_block="$(printf '%s\n%s\n%s\n' "$comment" "$block" "$footer")"
-  touch "$file"
-  # Create two temporary files
-  tmp="$(mktemp "${file}.tmp.XXXXXX")" || return 1
-  block_tmp="$(mktemp "${file}.block.XXXXXX")" || {
-    rm -f "$tmp"; return 1
-  }
-  trap 'rm -f "$tmp" "$block_tmp"' RETURN
-  printf '%s' "$full_block" > "$block_tmp"
-  # To avoid awk failures, awk should read from a file
-  if grep -qxF "$comment" "$file"; then
-    awk -v start="$comment" -v end="$footer" -v block_file="$block_tmp" '
-      $0 == start {
-        while ((getline line < block_file) > 0) {
-          print line
-        }
-        close(block_file)
-        in_block = 1
-        next
-      }
-      in_block && $0 == end {
-        in_block = 0
-        next
-      }
-      !in_block {
-        print
-      }
-    ' "$file" > "$tmp" || return 1
-    mv "$tmp" "$file"; tmp=""
-    success "Updated block in $file: $comment"
-  else
-    file_ends_with_newline "$file" || printf '\n' >> "$file"
-    printf '%s\n' "$full_block" >> "$file"
-    success "Added block to $file: $comment"
-  fi
-}
-
-#------------------------------------------------------------------------------
-# Device handling
-#------------------------------------------------------------------------------
-
-# Choose an external drive on MacOS
-choose_disk_macos() {
-  local output_var="${1:-}"
-  local title="Choose an external drive:"
-  local disk info size model choice
-  local -a options
-  [ -n "$output_var" ] || { error "Missing output variable name"; exit 1; }
-  while IFS= read -r disk; do
-    info="$(diskutil info "$disk")"
-    size="$(printf '%s\n' "$info" | awk -F: \
-      '/Disk Size/ { sub(/^[ \t]+/, "", $2); sub(/ *\(.*/, "", $2); print $2; exit }')"
-    model="$(printf '%s\n' "$info" | awk -F: \
-      '/Device \/ Media Name/ { sub(/^[ \t]+/, "", $2); print $2; exit }')"
-    options+=("$(printf '%s | %s | %s' "$disk" "$size" "$model")")
-  done < <(diskutil list external physical | awk '/^\/dev\/disk[0-9]+/ { print $1 }')
-  [ "${#options[@]}" -gt 0 ] || { error "No drives found."; exit 1; }
-  single_choice choice options "$title"
-  printf -v "$output_var" '%s' "${options[$choice]%% *}"
 }
 
 # Choose a disk drive on Linux
@@ -656,7 +323,7 @@ PGP_KEY=$(curl --silent https://archlinux.org/download/ | \
 msg "Fingerprints should match (the second one is from the website):"
 msg "gpg:           ${FPR_GPG}"
 msg "archlinux.org: ${PGP_KEY::-1}"
-confirm_or_exit "Do you confirm that the GPG signature is correct [y/N]?"
+confirm_or_exit "Do you confirm that the GPG signature is correct"
 success "Signature confirmed."
 
 #------------------------------------------------------------------------------
@@ -667,7 +334,7 @@ success "Signature confirmed."
 TITLE="Select a USB drive (entire block device, not a partition):"
 choose_disk_linux DISK "$TITLE"
 confirm_or_exit \
-  "Proceeding will erase all data on ${RED}${DISK}${BLUE}. Do you agree [y/N]?"
+  "Proceeding will erase all data on ${RED}${DISK}${BLUE}. Do you agree"
 success "Proceeding with ${DISK}."
 
 title "Writing data to USB drives requires superuser privileges:"
@@ -712,12 +379,11 @@ msg "You could use the same partition to store \"authorized_keys\" file" \
   "for an SSH server."
 
 # Prompt whether to remove the cache directory (yes, by default)
-ask RESPONSE "Do you want to remove the cache directory [Y/n]?"
-if [[ ${RESPONSE,,} =~ ^(n|no)$ ]]; then
-  success "Finished. ${PATH_CACHE} is preserved."
-else
+if ask_yn "Do you want to remove the cache directory"; then
   rm -rf "${PATH_CACHE}"
   success "Finished. ${PATH_CACHE} is removed."
+else
+  success "Finished. ${PATH_CACHE} is preserved."
 fi
 
 #------------------------------------------------------------------------------

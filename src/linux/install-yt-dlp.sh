@@ -23,7 +23,7 @@ msg "Installing yt-dlp..."
 # Obtain information about the user
 USERNAME="$(id -un)"
 GROUP_NAME="$(id -gn "${USERNAME}")"
-PATH_HOME="$(eval echo "~${USERNAME}")"
+PATH_HOME="$(get_home "$USERNAME")"
 
 # Verify that Python virtual environment exists
 PATH_VENV="${PATH_HOME}/.python_venv"
@@ -34,12 +34,13 @@ PIP="${PATH_VENV}/bin/pip"
 ${PIP} install yt-dlp
 ${PIP} install -U "yt-dlp[default]"
 
-# Add shortcuts to .zshrc
+# Add shortcuts to .zshrc and .bashrc
 VENV_BLOCK="$(cat <<EOF
 alias yt-dlp="${PATH_VENV}/bin/yt-dlp"
 EOF
 )"
-append_block "# Alias for yt-dlp" "$VENV_BLOCK" "${PATH_HOME}/.zshrc"
+append_block "# Alias for yt-dlp" "$VENV_BLOCK" \
+  "${PATH_HOME}/.zshrc" "${PATH_HOME}/.bashrc"
 
 success "Successfully installed yt-dlp!"
 

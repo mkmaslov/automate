@@ -36,7 +36,7 @@ flatpak remote-add --user --if-not-exists flathub \
 flatpak update --noninteractive
 PKGS=()
 PKGS+=(ca.desrt.dconf-editor org.gnome.eog)
-PKGS+=(org.gnome.Calculator org.gnome.Evince org.gnome.Extensions)
+PKGS+=(org.gnome.Calculator org.gnome.Extensions)
 PKGS+=(org.gnome.gedit org.gnome.seahorse.Application)
 flatpak install --user --noninteractive "${PKGS[@]}"
 
@@ -93,7 +93,8 @@ gsettings set org.gnome.desktop.wm.preferences button-layout \
   ':minimize,maximize,close'
 gsettings set org.gnome.SessionManager logout-prompt false
 gsettings set org.gnome.shell favorite-apps \
-  "['org.gnome.Nautilus.desktop', 'firefox.desktop', 'org.gnome.Terminal.desktop']"
+  "['org.gnome.Nautilus.desktop', 'org.mozilla.firefox.desktop', \
+  'org.gnome.Terminal.desktop']"
 gsettings set org.gnome.desktop.search-providers disabled \
   "['org.gnome.Nautilus.desktop', 'org.gnome.Calculator.desktop', \
   'firefox.desktop','org.gnome.Terminal.desktop', 'org.gnome.Settings.desktop']"

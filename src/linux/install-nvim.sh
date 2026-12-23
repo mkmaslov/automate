@@ -31,8 +31,7 @@ esac
 PATH_INSTALL="${HOME}/.local/opt"
 PATH_BIN="${HOME}/.local/bin"
 mkdir -p "${PATH_INSTALL}" "${PATH_BIN}"
-PATH_TEMP="$(mktemp -d)"
-trap 'rm -rf "${PATH_TEMP}"' EXIT
+make_temp_dir PATH_TEMP
 
 # Download tarball
 URL="https://github.com/neovim/neovim/releases/latest/download"
@@ -46,13 +45,10 @@ ln -sf "${PATH_INSTALL}/${PKG_NAME}/bin/nvim" "${PATH_BIN}/nvim"
 # Add nvim to PATH
 NVIM_BLOCK='export PATH="${HOME}/.local/bin:${PATH}"'
 export PATH="${PATH_BIN}:${PATH}"
-append_block "# Add nvim to PATH" "$NVIM_BLOCK" "${HOME}/.zshrc"
-append_block "# Add nvim to PATH" "$NVIM_BLOCK" "${HOME}/.bashrc"
+append_block "# Add nvim to PATH" "$NVIM_BLOCK" "${HOME}/.zshrc" "${HOME}/.bashrc"
 
 # Configure nvim
-download "${URL_REPO}/dist/linux/configure-nvim.sh" \
-  "${PATH_TEMP}/configure-nvim.sh"
-bash "${PATH_TEMP}/configure-nvim.sh"
+run_remote linux/configure-nvim.sh
 
 success "Successfully installed Neovim!"
 

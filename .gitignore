@@ -1,3 +1,4 @@
 IGNORE-*
 *.DS_Store
 .codex
+lib/windows/autounattend.xml

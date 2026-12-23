@@ -23,19 +23,7 @@ enforce_cmds xorriso curl brew
 OPENSSL="$(brew --prefix openssl)/bin/openssl"
 [[ -x "$OPENSSL" ]] || terminate 'Run: brew install openssl'
 USAGE='-h <hostname> -u <username> -p <ssh-public-key-path>'
-VM_HOSTNAME='' VM_USER='' SSH_KEY_FILE=''
-
-while getopts ':h:u:p:' OPTION; do
-  case "$OPTION" in
-    h) VM_HOSTNAME="$OPTARG" ;;
-    u) VM_USER="$OPTARG" ;;
-    p) SSH_KEY_FILE="$OPTARG" ;;
-    *) usage ;;
-  esac
-done
-shift "$((OPTIND - 1))"
-[[ $# -eq 0 ]] || usage
-require_args -h "$VM_HOSTNAME" -u "$VM_USER" -p "$SSH_KEY_FILE"
+parse_args "h:VM_HOSTNAME u:VM_USER p:SSH_KEY_FILE" "$@"
 
 [[ "$VM_HOSTNAME" =~ ^[a-z][a-z0-9-]*$ ]] || terminate 'Invalid hostname'
 [[ "$VM_USER" =~ ^[a-z_][a-z0-9_-]*$ && "$VM_USER" != root ]] || terminate 'Invalid username'
@@ -53,8 +41,7 @@ USER_HASH="$("$OPENSSL" passwd -6)"
 cd "$(dirname "$0")"
 
 URL_ISO="https://cdimage.debian.org/debian-cd/current/arm64/iso-cd"
-PATH_TMP="$(mktemp -d)"
-trap 'rm -rf "$PATH_TMP"' EXIT
+make_temp_dir PATH_TMP
 
 sed \
   -e "s|HOSTNAME|$VM_HOSTNAME|g" \

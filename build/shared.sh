@@ -66,44 +66,45 @@ error() { cprint 2 "$RED" "ERROR: $*\n"; }
 warning() { cprint 2 "$YELLOW" "WARN: $*\n"; }
 # Display an error and terminate the script
 terminate() { error "$@"; exit 1; }
-# Report a missing argument without terminating the script
-bad_arg() { error "$1 called without argument: $2"; return 1; }
 
 #------------------------------------------------------------------------------
 # User interaction prompts
 #------------------------------------------------------------------------------
 
 # Prompt user for a text response
-#ask() {
-#  local -n OUTPUT="${1:-}"
-#  local PROMPT="${2:-}"
-#  cprint 1 "$YELLOW" "$PROMPT "
-#  read -r OUTPUT
-#}
 ask() {
-  local output_var="$1" input
+  local OUTPUT_VAR="$1" INPUT
   cprint 1 "$BLUE" "${2:-} "
-  IFS= read -r input
-  printf -v "$output_var" '%s' "$input"
+  IFS= read -r INPUT
+  printf -v "$OUTPUT_VAR" '%s' "$INPUT"
 }
 
 # Prompt user for a hidden text response
 ask_secret() {
-  local output_var="$1" input
+  local OUTPUT_VAR="$1" INPUT
   cprint 1 "$BLUE" "${2:-} "
-  IFS= read -rs input
+  IFS= read -rs INPUT
   printf '\n'
-  printf -v "$output_var" '%s' "$input"
+  printf -v "$OUTPUT_VAR" '%s' "$INPUT"
+}
+
+# Ask a yes/no question, succeed if the answer is yes
+# Arguments: QUESTION [DEFAULT], where DEFAULT is "y" (if omitted) or "n"
+# DEFAULT is used for an empty or unrecognized answer
+ask_yn() {
+  local DEFAULT="${2:-y}" HINT="[Y/n]" RESPONSE
+  [[ "$DEFAULT" == y ]] || HINT="[y/N]"
+  ask RESPONSE "$1 $HINT?"
+  case "$RESPONSE" in
+    [yY]|[yY][eE][sS]) return 0 ;;
+    [nN]|[nN][oO]) return 1 ;;
+    *) [[ "$DEFAULT" == y ]] ;;
+  esac
 }
 
 # Confirm further evaluation or exit
 confirm_or_exit() {
-  local response
-  ask response "$1"
-  if [[ ! $response =~ ^([yY]|[yY][eE][sS])$ ]]; then
-    error "Operation cancelled!"
-    exit 1
-  fi
+  ask_yn "$1" n || terminate "Operation cancelled!"
 }
 
 # Prompt user to choose a single option out of a list
@@ -326,38 +327,53 @@ multi_choice() {
 # Data loaders
 #------------------------------------------------------------------------------
 
-# Download a file using curl or wget
+# Create a temporary directory, store its path in the variable named "$1" and
+# remove the directory on exit. INT and TERM are trapped, so that the EXIT trap
+# runs after them. No local variables here, as they could hide the output one.
+make_temp_dir() {
+  TEMP_DIRS+=("$(mktemp -d "${TMPDIR:-/tmp}/tmp.XXXXXX")")
+  printf -v "$1" '%s' "${TEMP_DIRS[${#TEMP_DIRS[@]}-1]}"
+  trap 'rm -rf -- "${TEMP_DIRS[@]}"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
+
+# Download a file using curl or wget, create its directory if needed
 # The file is fetched into a temporary one first: AppArmor profiles may confine
 # curl to /tmp and parts of $HOME (i.e. no shell rc files, no system paths).
 # This also keeps an existing file intact if the download fails.
 download() {
-  local URL="${1:-}"
-  [[ -n "$URL" ]] || bad_arg "${FUNCNAME[0]}" "URL"
-  local PATH_OUT="${2:-}"
-  [[ -n "$PATH_OUT" ]] || bad_arg "${FUNCNAME[0]}" "PATH_OUT"
-  local TMP_OUT
+  local URL="$1" PATH_OUT="$2" TMP_OUT RC=0
+  mkdir -p "$(dirname "$PATH_OUT")"
+  command -v wget >/dev/null 2>&1 || enforce_cmds curl
   TMP_OUT="$(mktemp "${TMPDIR:-/tmp}/download.XXXXXX")"
   msg "Downloading ${PATH_OUT}"
-  if command -v wget >/dev/null 2>&1; then
-    wget -q --show-progress "${URL}" -O "${TMP_OUT}" \
-      || { rm -f "${TMP_OUT}"; return 1; }
-  elif command -v curl >/dev/null 2>&1; then
-    curl -fL --retry 3 --retry-delay 1 --progress-bar "$URL" -o "$TMP_OUT" \
-      || { rm -f "${TMP_OUT}"; return 1; }
-  else
-    rm -f "${TMP_OUT}"
-    error "install either \"wget\" or \"curl\" to proceed"
-    return 1
-  fi
   # "cat" keeps the mode and owner of an existing file, unlike "mv"
-  cat "${TMP_OUT}" > "${PATH_OUT}" || { rm -f "${TMP_OUT}"; return 1; }
-  rm -f "${TMP_OUT}"
+  {
+    if command -v wget >/dev/null 2>&1; then
+      wget -q --show-progress "$URL" -O "$TMP_OUT"
+    else
+      curl -fL --retry 3 --retry-delay 1 --progress-bar "$URL" -o "$TMP_OUT"
+    fi && cat "$TMP_OUT" > "$PATH_OUT"
+  } || RC=$?
+  rm -f "$TMP_OUT"
+  return "$RC"
+}
+
+# Download a script from "dist/" of the repository and run it
+# Arguments: PATH [ARGS...]. Use "RUN_AS=sudo run_remote ..." to run with sudo
+run_remote() {
+  local SCRIPT="$1" DIR
+  shift
+  make_temp_dir DIR
+  download "${URL_REPO}/dist/${SCRIPT}" "${DIR}/${SCRIPT##*/}"
+  ${RUN_AS:-} bash "${DIR}/${SCRIPT##*/}" "$@"
 }
 
 # Pull or clone a repository
 fetch_git() {
   local REMOTE="$1" DESTINATION="$2"
-  enforce_cmds git || { exit 1; }
+  enforce_cmds git
   if [[ -d "${DESTINATION}/.git" ]]; then
     git -C "${DESTINATION}" pull --ff-only
   else
@@ -382,6 +398,44 @@ require_args() {
   while (( $# )); do
     [[ -n "$2" ]] || { error "Missing argument: $1"; usage; }
     shift 2
+  done
+}
+
+# Parse command-line options, USAGE must be set (see "usage")
+# Arguments: SPEC "$@", where SPEC is a list of options like "n:NAME d=DELETE":
+#   x:VAR - option -x with a required value, stored in VAR
+#   x=VAR - flag -x, VAR is set to true (false, if not given)
+# Unknown options, missing values and extra arguments call "usage"
+parse_args() {
+  local OPTIND=1 SPEC="$1" ITEM OPT VAR OPTSTRING=""
+  shift
+  for ITEM in $SPEC; do
+    OPTSTRING+="${ITEM:0:1}"
+    if [[ "${ITEM:1:1}" == : ]]; then
+      OPTSTRING+=":"
+      printf -v "${ITEM:2}" ''
+    else
+      printf -v "${ITEM:2}" false
+    fi
+  done
+  while getopts ":${OPTSTRING}" OPT; do
+    case "$OPT" in
+      :)  error "Missing value for -$OPTARG"; usage ;;
+      \?) error "Unknown option: -$OPTARG"; usage ;;
+    esac
+    for ITEM in $SPEC; do [[ "${ITEM:0:1}" == "$OPT" ]] && break; done
+    if [[ "${ITEM:1:1}" == : ]]; then
+      printf -v "${ITEM:2}" '%s' "$OPTARG"
+    else
+      printf -v "${ITEM:2}" true
+    fi
+  done
+  shift "$((OPTIND - 1))"
+  [[ $# -eq 0 ]] || { error "Unexpected argument: $1"; usage; }
+  for ITEM in $SPEC; do
+    [[ "${ITEM:1:1}" == : ]] || continue
+    VAR="${ITEM:2}"
+    require_args "-${ITEM:0:1}" "${!VAR}"
   done
 }
 
@@ -413,6 +467,15 @@ detect_pkg_mgr() {
   else
     error "Unsupported package manager!"
     return 1
+  fi
+}
+
+# Print the home directory of a user
+get_home() {
+  if command -v getent >/dev/null 2>&1; then
+    getent passwd "$1" | cut -d: -f6
+  else
+    dscl . -read "/Users/$1" NFSHomeDirectory | cut -d' ' -f2-
   fi
 }
 
@@ -448,33 +511,41 @@ require_cmd() {
   esac
 }
 
-# Enforce having certain CLI tools installed
+# Terminate the script unless certain CLI tools are installed
 enforce_cmds() {
-  local cmd
-  for cmd in "$@"; do
-    if ! command -v "$cmd" >/dev/null 2>&1; then
-      error "Missing required command: $cmd"
-      return 1
-    fi
+  local CMD
+  for CMD in "$@"; do
+    command -v "$CMD" >/dev/null 2>&1 ||
+      terminate "Missing required command: $CMD"
   done
 }
 
+# Terminate the script unless it runs as root or as a normal user
+# Argument: "root" or "normal"
+require_user() {
+  if [[ "$1" == root ]]; then
+    [[ "$EUID" -eq 0 ]] || terminate "Run this script as root"
+  else
+    [[ "$EUID" -ne 0 ]] || terminate "Run this script as a normal user, not root"
+  fi
+}
+
 # Retry command until it succeeds (at most 5 attempts)
-retry_cmd () {
-  local interrupted=0 attempt=1
-  trap 'interrupted=1' INT
+retry_cmd() {
+  local INTERRUPTED=0 ATTEMPT=1
+  trap 'INTERRUPTED=1' INT
   until "$@"; do
-    local status=$?
-    if [ "$interrupted" -eq 1 ] || [ "$status" -eq 130 ]; then
+    local STATUS=$?
+    if [ "$INTERRUPTED" -eq 1 ] || [ "$STATUS" -eq 130 ]; then
       trap - INT
       return 130
     fi
-    if [ "$attempt" -ge 5 ]; then
+    if [ "$ATTEMPT" -ge 5 ]; then
       trap - INT
-      return "$status"
+      return "$STATUS"
     fi
-    attempt=$((attempt + 1))
-    warning "command failed with status ${status}. Retrying..."
+    ATTEMPT=$((ATTEMPT + 1))
+    warning "command failed with status ${STATUS}. Retrying..."
   done
   trap - INT
 }
@@ -489,50 +560,49 @@ file_ends_with_newline() {
   [[ "$(tail -c 1 "$1" | od -An -t x1 | tr -d ' ')" == "0a" ]]
 }
 
-# Append block of text to a file
+# Append block of text to files, or replace the block if it is already there
 # Block starts with a comment, ends with a horizontal line
+# Arguments: COMMENT BLOCK FILE...
 append_block() {
-  local comment="$1"
-  local block="$2"
-  local file="$3"
-  local line footer full_block tmp block_tmp
-  printf -v line '%*s' 79 ''
-  footer="#${line// /-}"
-  full_block="$(printf '%s\n%s\n%s\n' "$comment" "$block" "$footer")"
-  touch "$file"
-  # Create two temporary files
-  tmp="$(mktemp "${file}.tmp.XXXXXX")" || return 1
-  block_tmp="$(mktemp "${file}.block.XXXXXX")" || {
-    rm -f "$tmp"; return 1
-  }
-  trap 'rm -f "$tmp" "$block_tmp"' RETURN
-  printf '%s' "$full_block" > "$block_tmp"
-  # To avoid awk failures, awk should read from a file
-  if grep -qxF "$comment" "$file"; then
-    awk -v start="$comment" -v end="$footer" -v block_file="$block_tmp" '
-      $0 == start {
-        while ((getline line < block_file) > 0) {
-          print line
+  local COMMENT="$1" BLOCK="$2" FILE
+  local LINE FOOTER FULL_BLOCK TMP="" BLOCK_TMP
+  shift 2
+  printf -v LINE '%*s' 79 ''
+  FOOTER="#${LINE// /-}"
+  FULL_BLOCK="$(printf '%s\n%s\n%s\n' "$COMMENT" "$BLOCK" "$FOOTER")"
+  BLOCK_TMP="$(mktemp "${TMPDIR:-/tmp}/block.XXXXXX")"
+  trap 'rm -f "$TMP" "$BLOCK_TMP"' RETURN
+  printf '%s' "$FULL_BLOCK" > "$BLOCK_TMP"
+  for FILE in "$@"; do
+    touch "$FILE"
+    if grep -qxF "$COMMENT" "$FILE"; then
+      TMP="$(mktemp "${FILE}.tmp.XXXXXX")"
+      # To avoid awk failures, awk should read from a file
+      awk -v start="$COMMENT" -v end="$FOOTER" -v block_file="$BLOCK_TMP" '
+        $0 == start {
+          while ((getline line < block_file) > 0) {
+            print line
+          }
+          close(block_file)
+          in_block = 1
+          next
         }
-        close(block_file)
-        in_block = 1
-        next
-      }
-      in_block && $0 == end {
-        in_block = 0
-        next
-      }
-      !in_block {
-        print
-      }
-    ' "$file" > "$tmp" || return 1
-    mv "$tmp" "$file"; tmp=""
-    success "Updated block in $file: $comment"
-  else
-    file_ends_with_newline "$file" || printf '\n' >> "$file"
-    printf '%s\n' "$full_block" >> "$file"
-    success "Added block to $file: $comment"
-  fi
+        in_block && $0 == end {
+          in_block = 0
+          next
+        }
+        !in_block {
+          print
+        }
+      ' "$FILE" > "$TMP" || return 1
+      mv "$TMP" "$FILE"; TMP=""
+      success "Updated block in $FILE: $COMMENT"
+    else
+      file_ends_with_newline "$FILE" || printf '\n' >> "$FILE"
+      printf '%s\n' "$FULL_BLOCK" >> "$FILE"
+      success "Added block to $FILE: $COMMENT"
+    fi
+  done
 }
 
 #------------------------------------------------------------------------------
@@ -541,22 +611,23 @@ append_block() {
 
 # Choose an external drive on MacOS
 choose_disk_macos() {
-  local output_var="${1:-}"
-  local title="Choose an external drive:"
-  local disk info size model choice
-  local -a options
-  [ -n "$output_var" ] || { error "Missing output variable name"; exit 1; }
-  while IFS= read -r disk; do
-    info="$(diskutil info "$disk")"
-    size="$(printf '%s\n' "$info" | awk -F: \
+  local OUTPUT_VAR="${1:-}"
+  local TITLE="Choose an external drive:"
+  # The loop variable must not be named like the caller's output variable
+  local DEVICE INFO SIZE MODEL CHOICE
+  local -a OPTIONS
+  [ -n "$OUTPUT_VAR" ] || { error "Missing output variable name"; exit 1; }
+  while IFS= read -r DEVICE; do
+    INFO="$(diskutil info "$DEVICE")"
+    SIZE="$(printf '%s\n' "$INFO" | awk -F: \
       '/Disk Size/ { sub(/^[ \t]+/, "", $2); sub(/ *\(.*/, "", $2); print $2; exit }')"
-    model="$(printf '%s\n' "$info" | awk -F: \
+    MODEL="$(printf '%s\n' "$INFO" | awk -F: \
       '/Device \/ Media Name/ { sub(/^[ \t]+/, "", $2); print $2; exit }')"
-    options+=("$(printf '%s | %s | %s' "$disk" "$size" "$model")")
+    OPTIONS+=("$(printf '%s | %s | %s' "$DEVICE" "$SIZE" "$MODEL")")
   done < <(diskutil list external physical | awk '/^\/dev\/disk[0-9]+/ { print $1 }')
-  [ "${#options[@]}" -gt 0 ] || { error "No drives found."; exit 1; }
-  single_choice choice options "$title"
-  printf -v "$output_var" '%s' "${options[$choice]%% *}"
+  [ "${#OPTIONS[@]}" -gt 0 ] || { error "No drives found."; exit 1; }
+  single_choice CHOICE OPTIONS "$TITLE"
+  printf -v "$OUTPUT_VAR" '%s' "${OPTIONS[$CHOICE]%% *}"
 }
 
 # Choose a disk drive on Linux

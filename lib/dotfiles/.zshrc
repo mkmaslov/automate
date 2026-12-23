@@ -91,18 +91,14 @@ if [[ "$OSTYPE" == darwin* ]]; then
   export SHELL_SESSIONS_DISABLE=1
 fi
 # -----------------------------------------------------------------------------
-
-# LINUX SPECIFIC:
-
 # Enable Wayland in Firefox
-#if [[ "$OSTYPE" == linux* ]]; then
-#    export MOZ_ENABLE_WAYLAND=1
-#fi
-
+if [[ "$OSTYPE" == linux* ]]; then
+  export MOZ_ENABLE_WAYLAND=1
+fi
 # -----------------------------------------------------------------------------
 
 # Add Tex to path
-#export PATH="${PATH}:${HOME}/.texlive/bin/x86_64-linux"
+#export PATH="${HOME}/.texlive/bin/<platform>:${PATH}"
 
 # -----------------------------------------------------------------------------
 
@@ -110,6 +106,7 @@ fi
 #export PYTHON_VENV_PATH="${HOME}/.python_venv"
 #export PIP_CACHE_DIR="${PYTHON_VENV_PATH}/pip-cache"
 #export PYTHONPYCACHEPREFIX="${PYTHON_VENV_PATH}/pycache"
+#export PYTHON_VENV_BIN="${PYTHON_VENV_PATH}/bin"
 
 # 2 Global Jupyter defaults
 #export PYDEVD_DISABLE_FILE_VALIDATION=1
@@ -119,10 +116,9 @@ fi
 #export IPYTHONDIR="${PYTHON_VENV_PATH}/etc/ipython"
 
 # 3 CLI aliases
-#export PYTHON_VENV_BIN="/bin"
 #alias venv-jupyter="${PYTHON_VENV_PATH}/bin/jupyter"
 #alias venv-pip="${PYTHON_VENV_PATH}/bin/pip"
 #alias venv-python="${PYTHON_VENV_PATH}/bin/python"
-#alias venv-yt-dlp="${PYTHON_VENV_PATH}/bin/yt-dlp"
+#alias yt-dlp="${PYTHON_VENV_PATH}/bin/yt-dlp"
 
 # -----------------------------------------------------------------------------

@@ -32,7 +32,7 @@ PATH_HOME="/Users/$USER"
 # Group ID = 20 (staff)
 GROUP_ID="20"
 
-[[ $EUID -eq 0 ]] || { error "Run with sudo." ; exit 1 ; }
+require_user root
 [[ -n "$USER" && -n "$FULLNAME" ]] || { usage ; }
 [[ "$USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || { error "Bad username: $USER" ; exit 1 ; }
 # Verify if user with this username already exists

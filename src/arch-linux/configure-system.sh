@@ -4,16 +4,17 @@ set -Eeuo pipefail
 # -----------------------------------------------------------------------------
 # This script performs the system-wide part of Arch Linux configuration.
 # It requires sudo, and is run by "configure.sh" as the admin user.
-# Usage: -n USERNAME [-s] [-l] [-c] [-v]
+# Usage: -n USERNAME [-s] [-l] [-c] [-v] [-d]
 # - -n: the normal user, who is configured by "configure.sh"
 # - -s: install Seafile client
 # - -l: install Inkscape
 # - -c: install ClamAV antivirus
 # - -v: install virtualization stack
+# - -d: install rootless Docker for the normal user
 # The configuration includes:
 # - system and AUR packages (including the "yay" helper)
 # - system-wide settings
-# - rootless Docker for the normal user
+# - vim and nvim configuration for the admin and root users
 # -----------------------------------------------------------------------------
 
 # BEGIN_SHARED
@@ -30,34 +31,12 @@ return 1 2>/dev/null || exit 1
 # -----------------------------------------------------------------------------
 
 # Parse CLI arguments.
-USAGE="-n USERNAME [-s] [-l] [-c] [-v]"
-USERNAME=""
-SEAFILE=false
-INKSCAPE=false
-CLAMAV=false
-VIRTUALIZATION=false
-while getopts ":n:slcv" OPTION; do
-  case "$OPTION" in
-    n) USERNAME="$OPTARG" ;;
-    s) SEAFILE=true ;;
-    l) INKSCAPE=true ;;
-    c) CLAMAV=true ;;
-    v) VIRTUALIZATION=true ;;
-    *) usage ;;
-  esac
-done
-require_args -n "$USERNAME"
+USAGE="-n USERNAME [-s] [-l] [-c] [-v] [-d]"
+parse_args "n:USERNAME s=SEAFILE l=INKSCAPE c=CLAMAV v=VIRTUALIZATION d=DOCKER" \
+  "$@"
 
 # Create and automatically clean up a temporary folder.
-TEMP_DIR="$(mktemp -d /tmp/.post_install.XXXXXX)"
-cleanup() {
-  local EXIT_CODE=$?
-  rm -rf -- "${TEMP_DIR}"
-  return "${EXIT_CODE}"
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+make_temp_dir TEMP_DIR
 cd "${TEMP_DIR}"
 
 # -----------------------------------------------------------------------------
@@ -83,6 +62,12 @@ PKGS+=(gnome-tweaks gnome-software gnome-themes-extra)
 PKGS+=(gnome-shell-extensions gnome-shell-extension-appindicator)
 PKGS+=(gnome-shell-extension-dash-to-panel)
 PKGS+=(libheif gnome-disk-utility gvfs-mtp gvfs-gphoto2)
+# iPhone access.
+PKGS+=(gvfs-afc ifuse)
+# OpenVPN support in NetworkManager.
+PKGS+=(networkmanager-openvpn)
+# Command-line tools.
+PKGS+=(android-tools hcloud imagemagick mkcert veracrypt)
 # Host prompt of the VSCodium remote shortcut.
 PKGS+=(zenity)
 # Inkscape and dependencies of its TexText extension.
@@ -96,9 +81,7 @@ success "Successfully installed software!"
 # Install "yay" - an Arch User Repository (AUR) helper
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/arch-linux/install-yay.sh" \
-  "${TEMP_DIR}/install-yay.sh"
-bash "${TEMP_DIR}/install-yay.sh"
+run_remote arch-linux/install-yay.sh
 
 # -----------------------------------------------------------------------------
 # Install AUR packages.
@@ -141,21 +124,26 @@ sudo sed -i \
 success "Successfully configured system!"
 
 # -----------------------------------------------------------------------------
+# Configure vim and nvim for the admin and root users.
+# -----------------------------------------------------------------------------
+
+run_remote linux/configure-nvim.sh
+RUN_AS=sudo run_remote linux/configure-nvim.sh
+
+# -----------------------------------------------------------------------------
 # Install rootless Docker.
 # -----------------------------------------------------------------------------
 
-download "${URL_REPO}/dist/linux/install-docker.sh" \
-  "${TEMP_DIR}/install-docker.sh"
-sudo bash "${TEMP_DIR}/install-docker.sh" -n "${USERNAME}"
+if [[ "${DOCKER}" == true ]]; then
+  RUN_AS=sudo run_remote linux/install-docker.sh -n "${USERNAME}"
+fi
 
 # -----------------------------------------------------------------------------
 # Install ClamAV.
 # -----------------------------------------------------------------------------
 
 if [[ "${CLAMAV}" == true ]]; then
-  download "${URL_REPO}/dist/arch-linux/install-clamav.sh" \
-    "${TEMP_DIR}/install-clamav.sh"
-  bash "${TEMP_DIR}/install-clamav.sh" -n "${USERNAME}"
+  run_remote arch-linux/install-clamav.sh -n "${USERNAME}"
 fi
 
 # -----------------------------------------------------------------------------
@@ -163,9 +151,7 @@ fi
 # -----------------------------------------------------------------------------
 
 if [[ "${VIRTUALIZATION}" == true ]]; then
-  download "${URL_REPO}/dist/arch-linux/install-virtualization.sh" \
-    "${TEMP_DIR}/install-virtualization.sh"
-  bash "${TEMP_DIR}/install-virtualization.sh" -n "${USERNAME}"
+  run_remote arch-linux/install-virtualization.sh -n "${USERNAME}"
 fi
 
 success "Arch Linux system configuration finished!"
