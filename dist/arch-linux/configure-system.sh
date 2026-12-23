@@ -333,22 +333,31 @@ multi_choice() {
 #------------------------------------------------------------------------------
 
 # Download a file using curl or wget
+# The file is fetched into a temporary one first: AppArmor profiles may confine
+# curl to /tmp and parts of $HOME (i.e. no shell rc files, no system paths).
+# This also keeps an existing file intact if the download fails.
 download() {
   local URL="${1:-}"
   [[ -n "$URL" ]] || bad_arg "${FUNCNAME[0]}" "URL"
   local PATH_OUT="${2:-}"
   [[ -n "$PATH_OUT" ]] || bad_arg "${FUNCNAME[0]}" "PATH_OUT"
+  local TMP_OUT
+  TMP_OUT="$(mktemp "${TMPDIR:-/tmp}/download.XXXXXX")"
   msg "Downloading ${PATH_OUT}"
   if command -v wget >/dev/null 2>&1; then
-    wget -q --show-progress "${URL}" -O "${PATH_OUT}" \
-      || { rm -f "${PATH_OUT}"; return 1; }
+    wget -q --show-progress "${URL}" -O "${TMP_OUT}" \
+      || { rm -f "${TMP_OUT}"; return 1; }
   elif command -v curl >/dev/null 2>&1; then
-    curl -fL --retry 3 --retry-delay 1 --progress-bar "$URL" -o "$PATH_OUT" \
-      || { rm -f "${PATH_OUT}"; return 1; }
+    curl -fL --retry 3 --retry-delay 1 --progress-bar "$URL" -o "$TMP_OUT" \
+      || { rm -f "${TMP_OUT}"; return 1; }
   else
+    rm -f "${TMP_OUT}"
     error "install either \"wget\" or \"curl\" to proceed"
     return 1
   fi
+  # "cat" keeps the mode and owner of an existing file, unlike "mv"
+  cat "${TMP_OUT}" > "${PATH_OUT}" || { rm -f "${TMP_OUT}"; return 1; }
+  rm -f "${TMP_OUT}"
 }
 
 # Pull or clone a repository

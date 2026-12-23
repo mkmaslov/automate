@@ -59,12 +59,9 @@ case "$(detect_os)" in
     if [[ "${VERSION%%.*}" -ge 29 ]]; then TAG="docker-v${VERSION}"
     else TAG="v${VERSION}"; fi
     URL_DOCKER="https://raw.githubusercontent.com/moby/moby/${TAG}/contrib"
-    # AppArmor confines curl to /tmp and $HOME, so download there first
-    PATH_TEMP="$(mktemp -d)"
-    trap 'rm -rf "$PATH_TEMP"' EXIT
     for SCRIPT in dockerd-rootless.sh dockerd-rootless-setuptool.sh; do
-      download "$URL_DOCKER/$SCRIPT" "${PATH_TEMP}/$SCRIPT"
-      install -m 0755 "${PATH_TEMP}/$SCRIPT" "/usr/local/bin/$SCRIPT"
+      download "$URL_DOCKER/$SCRIPT" "/usr/local/bin/$SCRIPT"
+      chmod 0755 "/usr/local/bin/$SCRIPT"
     done
     ;;
   *)
