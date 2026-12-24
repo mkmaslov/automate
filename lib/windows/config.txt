@@ -33,4 +33,4 @@ RECOVERY_SIZE_MB=2048
 # Windows partition: remaining = fill the drive after EFI/MSR/Recovery (VM).
 # For a fixed PC partition, use a positive size in MB, e.g. 786432 = 768 GiB.
 # A fixed size leaves the rest of the drive unallocated.
-WINDOWS_SIZE_MB=remaining
+WINDOWS_SIZE_MB=921600

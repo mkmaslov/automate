@@ -780,11 +780,12 @@ if [[ "$SCRIPT_MODE" -le 4 ]]; then
 
   title "\n<< UNIFIED KERNEL IMAGE CREATION >>\n"
 
-  # Configure disk mapping during decryption
+  # Configure disk mapping during decryption, x-initrd.attach makes
+  # mkinitcpio (sd-encrypt) copy this entry into the initramfs/UKI
   MSG_STR="lvm UUID=${LVM_UUID} - luks,password-echo=no,"
   MSG_STR+="x-systemd.device-timeout=0,timeout=0,no-read-workqueue,"
-  MSG_STR+="no-write-workqueue,discard"
-  echo -e "${MSG_STR}" > /mnt/etc/crypttab.initramfs
+  MSG_STR+="no-write-workqueue,discard,x-initrd.attach"
+  echo -e "${MSG_STR}" > /mnt/etc/crypttab
 
   # Configure disk mapping after decryption
   MSG_STR="UUID=${EFI_UUID}    /efi   vfat    "
@@ -833,7 +834,7 @@ if [[ "$SCRIPT_MODE" -le 4 ]]; then
   title "Creating Unified Kernel Image:"
   # Kernel parameters: disk mapping
   CMDLINE="root=UUID=${ROOT_UUID} rw "
-  # LUKS container is opened via crypttab.initramfs (sd-encrypt hook),
+  # LUKS container is opened via crypttab (sd-encrypt hook),
   # "cryptdevice=" is only used by the legacy "encrypt" hook
   #CMDLINE+="cryptdevice=UUID=${LVM_UUID}:main rw "
   # Fallback image should contain minimal amount of kernel parameters

@@ -36,7 +36,7 @@
 						<CreatePartition wcm:action="add">
 							<Order>4</Order>
 							<Type>Primary</Type>
-							<Extend>true</Extend>
+							<Size>921600</Size>
 						</CreatePartition>
 					</CreatePartitions>
 					<ModifyPartitions>
