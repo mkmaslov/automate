@@ -51,7 +51,7 @@ SSH_PUBLIC_KEY="$(as_host_user cat -- "$SSH_KEY_FILE")"
 read -r KEY_TYPE KEY_DATA _ <<< "$SSH_PUBLIC_KEY"
 [[ "$KEY_TYPE" == ssh-ed25519 && "$KEY_DATA" =~ ^[a-zA-Z0-9+/=]+$ ]] ||
   terminate 'Expected an ssh-ed25519 public key'
-KEY_PRIVATE="$(realpath -- "${SSH_KEY_FILE%.pub}")"
+KEY_PRIVATE="$(as_host_user realpath -- "${SSH_KEY_FILE%.pub}")"
 as_host_user test -r "$KEY_PRIVATE" || terminate "Cannot read: $KEY_PRIVATE"
 
 highlight 'Set password for user: root'
