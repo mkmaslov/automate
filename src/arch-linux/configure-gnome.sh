@@ -131,6 +131,9 @@ gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-battery-tim
 gsettings set org.gnome.settings-daemon.plugins.power idle-dim true
 gsettings set org.gnome.settings-daemon.plugins.power idle-brightness 30
 gsettings set org.gnome.settings-daemon.plugins.power ambient-enabled false
+# Housekeeping.
+gsettings set org.gnome.settings-daemon.plugins.housekeeping \
+  donation-reminder-enabled false
 # Night light.
 gsettings set org.gnome.settings-daemon.plugins.color night-light-enabled true
 gsettings set org.gnome.settings-daemon.plugins.color night-light-schedule-automatic \
