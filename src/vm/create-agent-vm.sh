@@ -139,10 +139,10 @@ sudo -v
 [[ "$(virsh domstate "$VM_NAME")" == 'shut off' ]] ||
   terminate 'Installation did not finish in time'
 
-# Eject the ISO and boot from the disk.
+# Eject the ISO (unless virt-install already did) and boot from the disk.
 CDROM="$(virsh domblklist "$VM_NAME" --details |
-  awk '$2 == "cdrom" { print $3 }')"
-virsh change-media "$VM_NAME" "$CDROM" --eject --config
+  awk '$2 == "cdrom" && $4 != "-" { print $3 }')"
+[[ -z "$CDROM" ]] || virsh change-media "$VM_NAME" "$CDROM" --eject --config
 sudo rm -f "$PATH_ISO"
 virsh start "$VM_NAME"
 
