@@ -36,7 +36,7 @@ sed -i '/^[[:space:]]*deb[[:space:]].*cdrom:/s/^/# /' /etc/apt/sources.list
 # Install dependencies for SSH, the shell scripts and the agents (Node.js).
 apt-get update
 apt-get install -y --no-install-recommends \
-  openssh-server ca-certificates curl git zsh vim neovim tmux \
+  openssh-server ca-certificates curl git zsh vim neovim tmux bat gpg \
   dbus dbus-user-session nodejs npm
 
 # Install the SSH public key for the normal user.
