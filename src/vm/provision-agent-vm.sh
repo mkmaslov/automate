@@ -5,6 +5,7 @@ set -euo pipefail
 # This script runs at the end of the Debian installation (inside the target
 # system) and prepares the VM for coding agents:
 # - SSH access with a public key for the normal user
+# - SSH client configuration
 # - shell configuration (zsh, nvim, tmux)
 # - first-boot service that installs rootless Docker and the agents
 # Usage: <script> USERNAME "SSH_PUBLIC_KEY"
@@ -36,7 +37,7 @@ sed -i '/^[[:space:]]*deb[[:space:]].*cdrom:/s/^/# /' /etc/apt/sources.list
 # Install dependencies for SSH, the shell scripts and the agents (Node.js).
 apt-get update
 apt-get install -y --no-install-recommends \
-  openssh-server ca-certificates curl git zsh vim neovim tmux bat gpg \
+  openssh-server ca-certificates curl git zsh vim neovim tmux bat gnupg \
   dbus dbus-user-session nodejs npm
 
 # Install the SSH public key for the normal user.
@@ -48,6 +49,35 @@ printf '%s\n' "$SSH_PUBLIC_KEY" > "$vm_home/.ssh/authorized_keys"
 chmod 0600 "$vm_home/.ssh/authorized_keys"
 chown "$VM_USER:$vm_group" "$vm_home/.ssh/authorized_keys"
 ssh-keygen -l -f "$vm_home/.ssh/authorized_keys" >/dev/null
+
+# SSH client configuration and a directory for private keys.
+install -d -m 0700 -o "$VM_USER" -g "$vm_group" "$vm_home/.ssh/keys"
+install -m 0600 -o "$VM_USER" -g "$vm_group" /dev/null "$vm_home/.ssh/config"
+cat > "$vm_home/.ssh/config" <<'EOF'
+# Global settings (for all hosts)
+Host *
+  # Disable all authentication methods, except public key authentication
+  PasswordAuthentication no
+  ChallengeResponseAuthentication no
+  PubkeyAuthentication yes
+  PreferredAuthentications publickey
+  # Disable data compression
+  Compression no
+  # Add keys to a keyring to avoid re-typing SSH key passphrases
+  AddKeysToAgent yes
+  # Use only local known_hosts file
+  UserKnownHostsFile ~/.ssh/known_hosts
+  GlobalKnownHostsFile /dev/null
+  HashKnownHosts no
+
+# GitHub
+Host GitHub
+  Hostname github.com
+  User git
+  IdentityFile ${HOME}/.ssh/keys/GitHub
+  HostKeyAlias GitHub
+  HostKeyAlgorithms ssh-ed25519
+EOF
 
 # Suppress login messages for the normal user.
 install -m 0644 -o "$VM_USER" -g "$vm_group" /dev/null "$vm_home/.hushlogin"
